@@ -31,6 +31,7 @@ export function MarketingFooter() {
             <li><Link href="/how-it-works" className="hover:text-secondary transition-colors duration-300">How It Works</Link></li>
             <li><Link href="/pricing" className="hover:text-secondary transition-colors duration-300">Delivery Options</Link></li>
             <li><Link href="/cities" className="hover:text-secondary transition-colors duration-300">Cities</Link></li>
+            <li><Link href="/faq" className="hover:text-secondary transition-colors duration-300">FAQ</Link></li>
           </ul>
         </div>
         <div className="space-y-3">

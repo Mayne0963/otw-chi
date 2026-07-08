@@ -28,14 +28,40 @@ export const viewport: Viewport = {
   themeColor: '#0c0c0c',
 };
 
+const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://ontheeway.com';
+const SITE_DESCRIPTION =
+  'Fort Wayne delivery and dispatch support for food, catering, local pickups, and business handoffs.';
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://ontheeway.com'),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'OTW Delivery & Dispatch',
     template: '%s | OTW',
   },
-  description: 'Fort Wayne delivery and dispatch support for food, catering, local pickups, and business handoffs.',
+  description: SITE_DESCRIPTION,
   alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: 'OTW — On The Way',
+    title: 'OTW Delivery & Dispatch',
+    description: SITE_DESCRIPTION,
+    url: '/',
+    locale: 'en_US',
+    images: [
+      {
+        url: '/icons/image02.jpg',
+        width: 1200,
+        height: 630,
+        alt: 'OTW — On The Way delivery and dispatch in Fort Wayne',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'OTW Delivery & Dispatch',
+    description: SITE_DESCRIPTION,
+    images: ['/icons/image02.jpg'],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

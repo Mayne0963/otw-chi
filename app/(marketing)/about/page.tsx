@@ -91,6 +91,25 @@ export default function AboutPage() {
         </div>
       </section>
 
+      <section className="max-w-3xl space-y-4">
+        <h2 className="text-3xl font-semibold text-otwOffWhite">OTW &amp; Broski&apos;s Kitchen</h2>
+        <p className="text-white/70">
+          OTW is the delivery partner for{' '}
+          <a
+            href="https://broskiskitchen.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-secondary hover:underline"
+          >
+            Broski&apos;s Kitchen
+          </a>
+          . Customers order and pay through Broski&apos;s exactly as they normally would — OTW runs the
+          last mile behind the scenes, so the ordering experience never leaves Broski&apos;s. That same
+          dispatch network is available to any Fort Wayne customer or business that needs a pickup,
+          handoff, or local delivery handled cleanly.
+        </p>
+      </section>
+
       <section className="space-y-6">
         <h2 className="text-3xl font-semibold text-otwOffWhite">What makes OTW different</h2>
         <div className="grid gap-6 md:grid-cols-3">
