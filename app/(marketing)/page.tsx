@@ -14,19 +14,19 @@ export default function HomePage() {
         <div className="relative z-10 max-w-4xl mx-auto text-center space-y-8">
           <div className="inline-flex items-center rounded-full border border-otwGold/30 bg-otwGold/10 px-3 py-1 text-xs font-medium text-otwGold backdrop-blur-md">
             <span className="mr-2 h-1.5 w-1.5 rounded-full bg-otwGold animate-pulse"></span>
-            Delivery & Dispatch
+            Business Logistics & Concierge
           </div>
           
           <h1 className="text-4xl font-bold tracking-tight sm:text-6xl lg:text-7xl">
-            Local Delivery,
+            Your business moves.
             <br className="hidden sm:block" />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-otwGold via-yellow-200 to-otwGold">
-              Handled Clean.
+              We handle the miles.
             </span>
           </h1>
           
           <p className="mx-auto max-w-2xl text-lg text-muted-foreground sm:text-xl leading-relaxed">
-            OTW handles per-delivery pickup, food, catering, and business handoffs in Fort Wayne.
+            Scheduled deliveries, business logistics and personal concierge services in Fort Wayne and Allen County.
             Broski&apos;s Kitchen customers order through Broski&apos;s; OTW runs the last mile behind the scenes.
           </p>
           
@@ -52,29 +52,29 @@ export default function HomePage() {
               <ArrowRight className="ml-2 h-4 w-4" />
             </TrackedOtwButtonLink>
             <TrackedOtwButtonLink
-              href="/driver/apply"
-              ctaId="home_become_driver"
+              href="#business-partnership"
+              ctaId="home_business_partner"
               ctaLocation="home_hero"
               variant="ghost"
               className="h-14 px-8 text-base rounded-full border-otwGold/30 bg-black/10 hover:bg-black/20 backdrop-blur-sm transition-all hover:scale-105 text-otwOffWhite"
             >
-              Become a Driver
+              Become a Business Partner
               <ArrowRight className="ml-2 h-4 w-4" />
             </TrackedOtwButtonLink>
           </div>
 
           <p className="pt-4 text-sm text-muted-foreground">
-            One-time delivery <span className="font-semibold text-otwGold">starting at $9.99</span> — final fee confirmed before dispatch.
+            Request a service estimate. Scheduling and final pricing are subject to confirmation.
           </p>
 
           <div className="pt-8 flex items-center justify-center gap-8 text-sm text-muted-foreground/60">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4" />
-              <span>Insured</span>
+              <span>Scheduled service</span>
             </div>
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4" />
-              <span>Real-time Tracking</span>
+              <span>Booking requests</span>
             </div>
           </div>
         </div>
@@ -157,7 +157,7 @@ export default function HomePage() {
           },
           {
             title: "Flexible Support",
-            desc: "Use per-delivery requests now; memberships can stay optional for recurring users.",
+            desc: "Choose individual requests or discuss recurring service and business memberships.",
             icon: Clock
           },
           {
@@ -184,7 +184,7 @@ export default function HomePage() {
       <section className="rounded-[2rem] bg-otwGold/10 border border-otwGold/20 px-6 py-16 text-center backdrop-blur-sm">
         <h2 className="text-3xl font-bold mb-4">Reliable help when the day gets full.</h2>
         <p className="text-muted-foreground mb-8 max-w-lg mx-auto">
-          Submit the delivery details, confirm the fee, and let OTW handle the handoff.
+          Submit your delivery details and preferred schedule. OTW will confirm availability before any service commitment.
         </p>
         <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
           <TrackedOtwButtonLink
@@ -208,12 +208,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="max-w-3xl mx-auto">
+      <section id="business-partnership" className="max-w-3xl mx-auto scroll-mt-24">
         <OtwLeadCaptureCard
-          title="Join the OTW Launch List"
-          subtitle="Get notified when OTW expands to your area and new service tiers open."
-          interestType="LAUNCH_LIST"
-          ctaLabel="Join Launch List"
+          title="Become an OTW Business Partner"
+          subtitle="Tell us your business name, industry, recurring delivery needs and preferred schedule. We will follow up with a tailored proposal."
+          interestType="BUSINESS_ACCOUNT"
+          ctaLabel="Request Business Partnership"
         />
       </section>
     </div>
