@@ -64,7 +64,10 @@ const requestSchema = z.object({
   dropoffLabel: z.string().max(160).optional(),
   intermediateStops: z.array(routeStopSchema).optional(),
   serviceType: z.enum(['FOOD', 'STORE', 'FRAGILE', 'CONCIERGE', 'RIDE']),
-  notes: z.string().optional(),
+  notes: z.string().max(4000).optional(),
+  customerType: z.enum(['PERSONAL', 'BUSINESS']).optional(),
+  frequency: z.enum(['ONCE', 'WEEKLY', 'MULTIPLE_WEEKLY', 'DAILY', 'MONTHLY']).optional(),
+  businessName: z.string().trim().max(160).optional(),
   costEstimate: z.number().int().positive().optional(),
   milesEstimate: z.number().positive(),
   orderReference: z.string().max(120).optional(),
@@ -110,6 +113,51 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const data = requestSchema.parse(body);
+    if (data.serviceType === 'RIDE' || data.otwTrueBenefitType === 'COMMUTE_RIDE' || data.otwTrueBenefitType === 'ROADSIDE_ASSIST') {
+      return NextResponse.json({ error: 'This service is not currently available.' }, { status: 403 });
+    }
+
+    // Capture demand separately from operational orders. Never create a delivery,
+    // payment intent, wallet debit or dispatch job in lead-only mode.
+    if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') {
+      if (data.isScheduled && (!data.scheduledFor || Date.parse(data.scheduledFor) <= Date.now())) {
+        return NextResponse.json({ error: 'Choose a future service date and time.' }, { status: 400 });
+      }
+      if ((data.intermediateStops?.length ?? 0) > 20 || data.pickup.length > 500 || data.dropoff.length > 500) {
+        return NextResponse.json({ error: 'Request details exceed allowed limits.' }, { status: 400 });
+      }
+      const serviceTypes = { FOOD: 'FOOD_DELIVERY', STORE: 'STORE_PICKUP', FRAGILE: 'FRAGILE_ITEM', CONCIERGE: 'PERSONAL_ERRAND' } as const;
+      const lead = await prisma.otwLead.create({
+        data: {
+          name: user.name || undefined,
+          email: user.email,
+          phone: user.customerProfile?.phone || undefined,
+          interestType: data.customerType === 'BUSINESS' ? 'BUSINESS_ACCOUNT' : 'SERVICE_REQUEST',
+          serviceType: serviceTypes[data.serviceType],
+          sourcePage: '/order',
+          message: data.notes || undefined,
+          metadata: {
+            bookingStatus: 'PENDING_CONFIRMATION',
+            userId: user.id,
+            pickup: data.pickup,
+            dropoff: data.dropoff,
+            intermediateStops: (data.intermediateStops ?? []).map(stop => ({ address: stop.address })),
+            estimatedMiles: data.milesEstimate,
+            estimateVerified: false,
+            scheduledFor: data.scheduledFor ?? null,
+            customerType: data.customerType ?? 'PERSONAL',
+            frequency: data.frequency ?? 'ONCE',
+            businessName: data.businessName ?? null,
+            paymentPreference: data.paymentPreference ?? 'INSTANT',
+            pickupInstructions: data.pickupInstructions ?? null,
+            dropoffInstructions: data.dropoffInstructions ?? null,
+          },
+        },
+        select: { id: true },
+      });
+      return NextResponse.json({ id: lead.id, leadOnly: true, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
+    }
+
     const otwTrueEntitlement = await syncOtwTrueEmployeeAccessForUser(prisma, {
       userId: user.id,
       email: user.email,
