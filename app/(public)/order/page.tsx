@@ -202,6 +202,9 @@ export default function OrderPage() {
   const [intermediateStops, setIntermediateStops] = useState<Array<GeocodedAddress | null>>([]);
   const [serviceType, setServiceType] = useState<ServiceType>('FOOD');
   const [notes, setNotes] = useState('');
+  const [customerType, setCustomerType] = useState<'PERSONAL' | 'BUSINESS'>('PERSONAL');
+  const [frequency, setFrequency] = useState('ONCE');
+  const [businessName, setBusinessName] = useState('');
 
   const [orderReference, setOrderReference] = useState('');
   const [pickupInstructions, setPickupInstructions] = useState('');
@@ -628,6 +631,7 @@ export default function OrderPage() {
 
   const submitRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submittedRef.current || isSubmitting) return;
 
     if (!isSignedIn || !user) {
       void trackOtwEvent('LOGIN_REQUIRED', {
@@ -746,6 +750,9 @@ export default function OrderPage() {
             label: stop.placeName || undefined,
           })),
           serviceType,
+          customerType,
+          frequency,
+          businessName: businessName.trim() || undefined,
           notes: notes.trim() || undefined,
           milesEstimate,
           costEstimate: Math.max(1, Math.round(milesEstimate * 100)),
@@ -764,6 +771,7 @@ export default function OrderPage() {
 
       const createPayload = (await createResponse.json().catch(() => null)) as {
         id?: string;
+        leadOnly?: boolean;
         paymentRequired?: boolean;
         deliveryPaymentRequired?: boolean;
         deliveryClientSecret?: string | null;
@@ -780,6 +788,13 @@ export default function OrderPage() {
 
       if (!createPayload?.id) {
         throw new Error('Unable to create request');
+      }
+
+      if (createPayload.leadOnly) {
+        submittedRef.current = true;
+        toast({ title: 'Booking request received', description: 'OTW will contact you to confirm availability and pricing. No payment has been taken.' });
+        router.push('/');
+        return;
       }
 
       const deliveryRequestId = createPayload.id;
@@ -911,6 +926,18 @@ export default function OrderPage() {
 
 	        <OtwCard>
 	          <form className="space-y-5" onSubmit={submitRequest}>
+            <p className="rounded-lg border border-otwGold/30 p-3 text-sm">Service requests are subject to availability and confirmation. Do not share pickup access codes until your booking is confirmed.</p>
+            <div className="space-y-2">
+              <label htmlFor="booking-customer-type">Who needs this service?</label>
+              <Select id="booking-customer-type" value={customerType} onChange={e => setCustomerType(e.target.value as 'PERSONAL' | 'BUSINESS')}>
+                <option value="PERSONAL">Personal</option><option value="BUSINESS">Business</option>
+              </Select>
+              {customerType === 'BUSINESS' && <Input aria-label="Business name" placeholder="Business name" maxLength={160} value={businessName} onChange={e => setBusinessName(e.target.value)} />}
+              <label htmlFor="booking-frequency">How often do you need this service?</label>
+              <Select id="booking-frequency" value={frequency} onChange={e => setFrequency(e.target.value)}>
+                <option value="ONCE">One time</option><option value="WEEKLY">Weekly</option><option value="MULTIPLE_WEEKLY">Several times a week</option><option value="DAILY">Daily</option><option value="MONTHLY">Monthly</option>
+              </Select>
+            </div>
             {!isSignedIn && !isLoading ? (
               <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
                 <div className="font-semibold">Sign in required</div>
@@ -1276,7 +1303,7 @@ export default function OrderPage() {
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-white/60">We will dispatch as soon as payment is complete.</p>
+                <p className="text-xs text-white/60">Your preferred timing is subject to confirmation.</p>
               )}
             </div>
 
