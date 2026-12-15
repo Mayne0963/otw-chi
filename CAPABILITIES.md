@@ -25,3 +25,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Command collections, contracted MRR, projections, expenses, gross and operating profit, driver pay, outstanding invoices and pipeline | In development | otw-revenue-engine, analytics, earnings. Reconcile source definitions |
 | Command vehicle profitability, acquisition cost, retention, membership metrics, route efficiency, capacity, utilization, alerts and expansion | In development | partial inputs only. Require supported recommendations |
 | Independent activation and nonbinding intake | In development | featureFlags and separate delivery and membership environment gates. Need division controls |
+| Admin database status authorization | Tested | Seven mocked route cases in lib/admin-migrate.test.ts. Read-only page needs browser verification |
+| Admin receipt export and summary endpoints | Missing | Both routes explicitly return 404 |

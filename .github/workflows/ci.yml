@@ -2,12 +2,27 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, otw/customer-acquisition-build-001]
   pull_request:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Compile-only fixtures. No live integration credentials or migration access.
+      SKIP_MIGRATIONS: 'true'
+      DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:5432/unused'
+      NEON_AUTH_BASE_URL: 'https://auth.invalid/neondb/auth'
+      NEON_AUTH_COOKIE_SECRET: 'isolated-build-only-never-use-in-production'
+      NEXT_PUBLIC_APP_URL: 'http://localhost:3000'
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_build_only'
+      STRIPE_SECRET_KEY: 'sk_test_build_only'
+      STRIPE_WEBHOOK_SECRET: 'whsec_build_only'
+      STRIPE_PRICE_BASIC: 'price_build_BASIC'
+      STRIPE_PRICE_PLUS: 'price_build_PLUS'
+      STRIPE_PRICE_PRO: 'price_build_PRO'
+      STRIPE_PRICE_ELITE: 'price_build_ELITE'
+      STRIPE_PRICE_BLACK: 'price_build_BLACK'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -15,8 +30,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: pnpm
+          node-version: 22
 
       - name: Enable Corepack
         run: corepack enable
@@ -31,6 +45,4 @@ jobs:
         run: pnpm run typecheck
 
       - name: Build (no secrets)
-        env:
-          CI: ""
         run: pnpm run build

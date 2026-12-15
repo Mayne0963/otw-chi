@@ -8,10 +8,10 @@ import OtwButton from '@/components/ui/otw/OtwButton';
 
 export default function MigratePage() {
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const runMigration = async () => {
+  const checkStatus = async () => {
     setLoading(true);
     setError(null);
     setResult(null);
@@ -26,13 +26,13 @@ export default function MigratePage() {
 
       const data = await response.json();
 
-      if (response.ok) {
-        setResult(data);
+      if (response.ok && data.success) {
+        setResult(data.message);
       } else {
-        setError(data.error || 'Migration failed');
+        setError(data.error || data.message || 'Status check failed');
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to run migration');
+    } catch {
+      setError('Could not check database status');
     } finally {
       setLoading(false);
     }
@@ -40,42 +40,39 @@ export default function MigratePage() {
 
   return (
     <OtwPageShell>
-      <OtwSectionHeader 
-        title="Database Migration" 
-        subtitle="Run Prisma migrations to create or update database tables." 
+      <OtwSectionHeader
+        title="Database status"
+        subtitle="Check whether the public schema contains tables."
       />
-      
+
       <div className="mt-6">
         <OtwCard className="p-6">
           <div className="space-y-4">
             <div className="text-sm text-white/80">
-              <p className="mb-2">This will run all pending Prisma migrations on your Neon database.</p>
-              <p className="mb-4 text-white/60">
-                <strong>Warning:</strong> Only run this if you know what you&apos;re doing. This will modify your database schema.
-              </p>
+              <p>This read-only check counts tables. Use the deployment workflow to verify and apply migrations.</p>
             </div>
 
             <OtwButton
-              onClick={runMigration}
+              onClick={checkStatus}
               disabled={loading}
               variant="gold"
               className="w-auto"
             >
-              {loading ? 'Running Migration...' : 'Run Migration'}
+              {loading ? 'Checking…' : 'Check database'}
             </OtwButton>
 
             {result && (
               <div className="mt-4 p-4 bg-green-500/10 border border-green-500/30 rounded-lg">
-                <div className="text-green-400 font-medium mb-2">✓ Migration Successful</div>
+                <div className="text-green-400 font-medium mb-2">Database reachable</div>
                 <div className="text-sm text-white/80 whitespace-pre-wrap font-mono">
-                  {result.output || result.message}
+                  {result}
                 </div>
               </div>
             )}
 
             {error && (
               <div className="mt-4 p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
-                <div className="text-red-400 font-medium mb-2">✗ Migration Failed</div>
+                <div className="text-red-400 font-medium mb-2">Status check failed</div>
                 <div className="text-sm text-white/80">
                   {error}
                 </div>
