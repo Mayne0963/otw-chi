@@ -1,5 +1,11 @@
 export const runtime = 'nodejs';
 
+import { randomUUID } from 'node:crypto';
+import { bookingAddress, getBookingRoad, BookingRouteError } from '@/lib/booking-route';
+import {
+  buildOtwTrueJobSiteBusinessValidationAddress,
+  syncOtwTrueEmployeeAccessForUser,
+} from '@/lib/otw-true';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { ServiceType } from '@prisma/client';
@@ -13,7 +19,10 @@ import { getMembershipPlanPerks } from '@/lib/membership-perks';
 const quoteSchema = z.object({
   serviceType: z.nativeEnum(ServiceType),
   scheduledStart: z.string().datetime(),
-  travelMinutes: z.number().int().nonnegative(),
+  pickupAddress: bookingAddress,
+  dropoffAddress: bookingAddress,
+  intermediateAddresses: z.array(bookingAddress).max(20).default([]),
+  otwTrueBenefitType: z.enum(['FOOD_JOB_SITE', 'COMMUTE_RIDE', 'ROADSIDE_ASSIST']).optional(),
   waitMinutes: z.number().int().nonnegative().optional(),
   sitAndWait: z.boolean().optional(),
   numberOfStops: z.number().int().positive().optional(),
@@ -49,7 +58,11 @@ export async function POST(req: Request) {
       include: { plan: true },
     });
 
-    if (!membership || membership.status !== 'ACTIVE') {
+    if (
+      !membership ||
+      membership.status !== 'ACTIVE' ||
+      (membership.currentPeriodEnd && membership.currentPeriodEnd <= new Date())
+    ) {
       return NextResponse.json({ error: 'Active membership required' }, { status: 403 });
     }
 
@@ -71,23 +84,41 @@ export async function POST(req: Request) {
       );
     }
     if (!planPerks.canUseSitAndWait && parsed.data.sitAndWait) {
-      return NextResponse.json({ error: 'Sit-and-wait requests are not enabled for this plan' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'Sit-and-wait requests are not enabled for this plan' },
+        { status: 403 },
+      );
     }
     if (!planPerks.canUseReturnOrExchange && parsed.data.returnOrExchange) {
-      return NextResponse.json({ error: 'Returns and exchanges are not enabled for this plan' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'Returns and exchanges are not enabled for this plan' },
+        { status: 403 },
+      );
     }
 
     if (!planPerks.canUsePrioritySlot && (prioritySlot || preferredDriverId || lockToPreferred)) {
-      return NextResponse.json({ error: 'Priority scheduling is not enabled for this plan' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'Priority scheduling is not enabled for this plan' },
+        { status: 403 },
+      );
     }
     if (lockToPreferred && !preferredDriverId) {
-      return NextResponse.json({ error: 'Preferred driver is required when locking' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Preferred driver is required when locking' },
+        { status: 400 },
+      );
     }
     if (lockToPreferred && !planPerks.canLockPreferredDriver) {
-      return NextResponse.json({ error: 'Preferred-driver lock is not enabled for this plan' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'Preferred-driver lock is not enabled for this plan' },
+        { status: 403 },
+      );
     }
     if (preferredDriverId) {
-      const exists = await prisma.driverProfile.findUnique({ where: { id: preferredDriverId }, select: { id: true } });
+      const exists = await prisma.driverProfile.findUnique({
+        where: { id: preferredDriverId },
+        select: { id: true },
+      });
       if (!exists) {
         return NextResponse.json({ error: 'Preferred driver not found' }, { status: 400 });
       }
@@ -96,17 +127,45 @@ export async function POST(req: Request) {
     if (!isServiceTypeAllowedForPlan(plan.allowedServiceTypes, parsed.data.serviceType)) {
       return NextResponse.json(
         { error: `Service type ${parsed.data.serviceType} not allowed for this plan` },
-        { status: 403 }
+        { status: 403 },
       );
     }
 
     if (parsed.data.cashHandling && !planPerks.canUseCashHandling) {
-      return NextResponse.json({ error: 'Cash handling is not allowed for this plan' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'Cash handling is not allowed for this plan' },
+        { status: 403 },
+      );
     }
 
+    if (
+      scheduledStart.getTime() <= Date.now() ||
+      numberOfStops !== parsed.data.intermediateAddresses.length + 1
+    ) {
+      return NextResponse.json(
+        { error: 'Select a future start time and enter each stop.' },
+        { status: 400 },
+      );
+    }
+    let destination = parsed.data.dropoffAddress;
+    if (parsed.data.otwTrueBenefitType === 'FOOD_JOB_SITE') {
+      const entitlement = await syncOtwTrueEmployeeAccessForUser(prisma, {
+        userId: user.id,
+        email: user.email,
+      });
+      if (!entitlement?.jobSiteBusiness)
+        return NextResponse.json({ error: 'Linked job site required.' }, { status: 403 });
+      destination = buildOtwTrueJobSiteBusinessValidationAddress(entitlement.jobSiteBusiness);
+    }
+    const addresses = [
+      parsed.data.pickupAddress,
+      ...parsed.data.intermediateAddresses,
+      destination,
+    ];
+    const road = await getBookingRoad(addresses);
     const quotedAt = new Date();
     const quote = calculateServiceMiles({
-      travelMinutes: parsed.data.travelMinutes,
+      travelMinutes: road.travelMinutes,
       serviceType: parsed.data.serviceType,
       scheduledStart,
       quotedAt,
@@ -120,11 +179,17 @@ export async function POST(req: Request) {
     });
 
     const quoteToken = signServiceMilesQuoteToken({
-      v: 2,
+      v: 3,
+      quoteId: randomUUID(),
+      planId: plan.id,
+      planVersion: plan.updatedAt.toISOString(),
+      benefit: parsed.data.otwTrueBenefitType ?? null,
+      addresses,
+      road,
       userId: user.id,
       serviceType: parsed.data.serviceType,
       scheduledStart: scheduledStart.toISOString(),
-      travelMinutes: parsed.data.travelMinutes,
+      travelMinutes: road.travelMinutes,
       waitMinutes: parsed.data.waitMinutes ?? 0,
       sitAndWait: parsed.data.sitAndWait ?? false,
       numberOfStops,
@@ -138,9 +203,19 @@ export async function POST(req: Request) {
       quotedAt: quotedAt.toISOString(),
     });
 
-    return NextResponse.json({ quote, quotedAt, quoteToken }, { status: 200 });
+    return NextResponse.json(
+      {
+        quote,
+        quotedAt,
+        quoteToken,
+        travelMinutes: road.travelMinutes,
+        routeAddresses: road.stops.map((s) => s.address),
+      },
+      { status: 200 },
+    );
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (error instanceof BookingRouteError)
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    return NextResponse.json({ error: 'Quote unavailable.' }, { status: 500 });
   }
 }

@@ -232,6 +232,7 @@ export default function OrderPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittedRef = useRef(false);
+  const bookingId = useRef<string | null>(null);
   const uploadsPaused = pickupPassEnabled && base64Mode && !uploadsAllowed;
 
   useEffect(() => {
@@ -728,11 +729,13 @@ export default function OrderPage() {
       }));
       const milesEstimate = calculateRequestRouteMiles(routePoints);
 
+      bookingId.current ??= crypto.randomUUID();
       const createResponse = await fetch('/api/requests', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
+          'Idempotency-Key': bookingId.current,
         },
         body: JSON.stringify({
           pickup: pickupAddress.formattedAddress,

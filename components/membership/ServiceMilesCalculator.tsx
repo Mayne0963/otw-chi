@@ -1,6 +1,6 @@
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ServiceType } from '@prisma/client';
 import { AddressSearch } from '@/components/ui/address-search';
@@ -34,6 +34,8 @@ type QuoteResponse = {
   };
   quotedAt: string;
   quoteToken: string;
+  travelMinutes: number;
+  routeAddresses: string[];
 };
 
 type WalletResponse = {
@@ -69,22 +71,6 @@ type SubmitResponse = {
 
 type PaymentPreference = 'INSTANT' | 'MONTHLY';
 
-async function fetchRouteMinutes(origin: GeocodedAddress, destination: GeocodedAddress): Promise<number> {
-  const originParam = `${origin.latitude},${origin.longitude}`;
-  const destParam = `${destination.latitude},${destination.longitude}`;
-  const res = await fetch(
-    `/api/navigation/route?origin=${encodeURIComponent(originParam)}&destination=${encodeURIComponent(destParam)}`,
-    { method: 'GET' }
-  );
-  if (!res.ok) throw new Error('Route estimate failed');
-  const data = await res.json();
-  const durationSeconds = data?.route?.summary?.duration;
-  if (typeof durationSeconds !== 'number' || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-    throw new Error('Invalid route duration');
-  }
-  return Math.max(1, Math.ceil(durationSeconds / 60));
-}
-
 export function ServiceMilesCalculator() {
   const router = useRouter();
   const { toast } = useToast();
@@ -110,15 +96,14 @@ export function ServiceMilesCalculator() {
 
   const [waitMinutes, setWaitMinutes] = useState(0);
   const [sitAndWait, setSitAndWait] = useState(false);
-  const [numberOfStops, setNumberOfStops] = useState(1);
+  const [intermediateAddresses, setIntermediateAddresses] = useState<string[]>([]);
+  const numberOfStops = intermediateAddresses.length + 1;
   const [returnOrExchange, setReturnOrExchange] = useState(false);
   const [cashHandling, setCashHandling] = useState(false);
   const [peakHours, setPeakHours] = useState(false);
   const [notes, setNotes] = useState('');
 
-  const [travelMinutes, setTravelMinutes] = useState<number | null>(null);
-  const [routeLoading, setRouteLoading] = useState(false);
-
+  const [submitting, setSubmitting] = useState(false);
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [overagePayment, setOveragePayment] = useState<{
@@ -173,7 +158,7 @@ export function ServiceMilesCalculator() {
       setSitAndWait(false);
     }
     if (!planPerks.canUseMultiStop) {
-      setNumberOfStops(1);
+      setIntermediateAddresses([]);
     }
     if (!planPerks.canUseReturnOrExchange) {
       setReturnOrExchange(false);
@@ -217,34 +202,6 @@ export function ServiceMilesCalculator() {
       .catch(() => null);
   }, [eligibleForPriority, planPerks.canLockPreferredDriver, preferredDriverId]);
 
-  const refreshRouteEstimate = useCallback(async () => {
-    if (!pickupAddress || !dropoffAddress) return;
-    setRouteLoading(true);
-    setQuote(null);
-    try {
-      const mins = await fetchRouteMinutes(pickupAddress, dropoffAddress);
-      setTravelMinutes(mins);
-    } catch (error) {
-      setTravelMinutes(null);
-      toast({
-        title: 'Route estimate failed',
-        description: error instanceof Error ? error.message : 'Try again.',
-        variant: 'destructive',
-      });
-    } finally {
-      setRouteLoading(false);
-    }
-  }, [dropoffAddress, pickupAddress, toast]);
-
-  useEffect(() => {
-    if (!pickupAddress || !dropoffAddress) {
-      setTravelMinutes(null);
-      setQuote(null);
-      return;
-    }
-    refreshRouteEstimate().catch(() => null);
-  }, [dropoffAddress, pickupAddress, refreshRouteEstimate]);
-
   const scheduledStartIso = useMemo(() => {
     if (!scheduledStart) return null;
     const d = new Date(scheduledStart);
@@ -254,14 +211,14 @@ export function ServiceMilesCalculator() {
 
   const canQuote = Boolean(
     pickupAddress &&
-      dropoffAddress &&
-      travelMinutes &&
-      scheduledStartIso &&
-      (!eligibleForPriority || !lockToPreferred || preferredDriverId)
+    dropoffAddress &&
+    intermediateAddresses.every((address) => address.trim().length >= 5) &&
+    scheduledStartIso &&
+    (!eligibleForPriority || !lockToPreferred || preferredDriverId),
   );
 
   async function getQuote() {
-    if (!canQuote || !scheduledStartIso || !travelMinutes) return;
+    if (!canQuote || !scheduledStartIso || !pickupAddress || !dropoffAddress) return;
 
     setQuoteLoading(true);
     setQuote(null);
@@ -272,7 +229,9 @@ export function ServiceMilesCalculator() {
         body: JSON.stringify({
           serviceType,
           scheduledStart: scheduledStartIso,
-          travelMinutes,
+          pickupAddress: pickupAddress.formattedAddress,
+          dropoffAddress: dropoffAddress.formattedAddress,
+          intermediateAddresses,
           waitMinutes,
           sitAndWait,
           numberOfStops,
@@ -284,7 +243,9 @@ export function ServiceMilesCalculator() {
           lockToPreferred: eligibleForPriority ? lockToPreferred : undefined,
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as Partial<QuoteResponse> & { error?: unknown };
+      const data = (await res.json().catch(() => ({}))) as Partial<QuoteResponse> & {
+        error?: unknown;
+      };
       if (!res.ok) {
         throw new Error(typeof data?.error === 'string' ? data.error : 'Quote failed');
       }
@@ -307,8 +268,8 @@ export function ServiceMilesCalculator() {
   }, [wallet, quote]);
 
   async function submit() {
-    if (!pickupAddress || !dropoffAddress || !quote || !scheduledStartIso || !travelMinutes) return;
-    const idempotencyKey = `sm_${crypto.randomUUID()}`;
+    if (!pickupAddress || !dropoffAddress || !quote || !scheduledStartIso || submitting) return;
+    setSubmitting(true);
 
     try {
       const res = await fetch('/api/delivery-requests/submit', {
@@ -320,7 +281,9 @@ export function ServiceMilesCalculator() {
           dropoffAddress: dropoffAddress.formattedAddress,
           notes: notes.trim() || undefined,
           scheduledStart: scheduledStartIso,
-          travelMinutes,
+          travelMinutes: quote.travelMinutes,
+          intermediateAddresses,
+          isScheduled: true,
           waitMinutes,
           sitAndWait,
           numberOfStops,
@@ -330,7 +293,6 @@ export function ServiceMilesCalculator() {
           prioritySlot: eligibleForPriority ? prioritySlot : undefined,
           preferredDriverId: eligibleForPriority && lockToPreferred ? preferredDriverId : undefined,
           lockToPreferred: eligibleForPriority ? lockToPreferred : undefined,
-          idempotencyKey,
           quoteToken: quote.quoteToken,
           paymentPreference: canChooseMonthlyPayments ? paymentPreference : 'INSTANT',
         }),
@@ -371,6 +333,8 @@ export function ServiceMilesCalculator() {
         description: error instanceof Error ? error.message : 'Please try again.',
         variant: 'destructive',
       });
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -387,9 +351,7 @@ export function ServiceMilesCalculator() {
               <span className="text-foreground font-medium">
                 {wallet.unlimited ? 'Unlimited' : wallet.wallet.balanceMiles.toLocaleString()}
               </span>
-              {wallet.plan?.name ? (
-                <span className="ml-2">({wallet.plan.name})</span>
-              ) : null}
+              {wallet.plan?.name ? <span className="ml-2">({wallet.plan.name})</span> : null}
             </div>
           ) : (
             <div className="text-sm text-muted-foreground">Unavailable</div>
@@ -400,7 +362,9 @@ export function ServiceMilesCalculator() {
       <Card className="p-5 sm:p-6 space-y-5">
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Pickup</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Pickup
+            </div>
             <AddressSearch
               ariaLabel="Pickup address"
               enableCurrentLocation
@@ -417,7 +381,9 @@ export function ServiceMilesCalculator() {
             )}
           </div>
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Dropoff</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Dropoff
+            </div>
             <AddressSearch
               ariaLabel="Dropoff address"
               enableCurrentLocation
@@ -438,7 +404,9 @@ export function ServiceMilesCalculator() {
 
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Service Type</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Service Type
+            </div>
             <select
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={serviceType}
@@ -456,7 +424,9 @@ export function ServiceMilesCalculator() {
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Scheduled Start</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Scheduled Start
+            </div>
             <Input
               type="datetime-local"
               value={scheduledStart}
@@ -468,29 +438,20 @@ export function ServiceMilesCalculator() {
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Travel Minutes</div>
-            <div className="flex gap-2">
-              <Input
-                type="number"
-                min={1}
-                value={travelMinutes ?? ''}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  setTravelMinutes(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : null);
-                  setQuote(null);
-                }}
-                placeholder={routeLoading ? 'Calculating…' : 'Minutes'}
-              />
-              <Button type="button" variant="outline" onClick={refreshRouteEstimate} disabled={!pickupAddress || !dropoffAddress || routeLoading}>
-                Refresh
-              </Button>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Travel Minutes
             </div>
+            <p className="text-sm" aria-live="polite">
+              {quote ? quote.travelMinutes : 'Calculated with your quote'}
+            </p>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Wait Minutes</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Wait Minutes
+            </div>
             <Input
               type="number"
               min={0}
@@ -502,7 +463,9 @@ export function ServiceMilesCalculator() {
             />
           </div>
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Sit-and-Wait</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Sit-and-Wait
+            </div>
             <label className="inline-flex items-center gap-2 h-10 px-3 rounded-md border border-input bg-background text-sm">
               <input
                 type="checkbox"
@@ -517,24 +480,57 @@ export function ServiceMilesCalculator() {
             </label>
           </div>
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Stops</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Stops
+            </div>
             <Input
               type="number"
               min={1}
+              max={21}
+              aria-label="Stops including dropoff"
               value={numberOfStops}
               onChange={(e) => {
-                setNumberOfStops(Math.max(1, Math.floor(Number(e.target.value) || 1)));
+                const count = Math.min(
+                  20,
+                  Math.max(0, Math.floor(Number(e.target.value) || 1) - 1),
+                );
+                setIntermediateAddresses((current) =>
+                  Array.from({ length: count }, (_, i) => current[i] ?? ''),
+                );
                 setQuote(null);
               }}
               disabled={!planPerks.canUseMultiStop}
             />
           </div>
           <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Notes</div>
-            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="min-h-[40px]" />
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Notes
+            </div>
+            <Textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="min-h-[40px]"
+            />
           </div>
         </div>
 
+        {intermediateAddresses.map((address, index) => (
+          <label key={index} className="block space-y-1 text-sm">
+            Stop {index + 1} before dropoff
+            <Input
+              value={address}
+              maxLength={500}
+              placeholder="Street address, city and postal code"
+              onChange={(e) => {
+                const value = e.target.value;
+                setIntermediateAddresses((current) =>
+                  current.map((a, i) => (i === index ? value : a)),
+                );
+                setQuote(null);
+              }}
+            />
+          </label>
+        ))}
         <div className="flex flex-wrap gap-3 text-sm">
           <label className="inline-flex items-center gap-2">
             <input
@@ -574,7 +570,9 @@ export function ServiceMilesCalculator() {
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Payment Timing</div>
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            Payment Timing
+          </div>
           {canChooseMonthlyPayments ? (
             <select
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -594,7 +592,9 @@ export function ServiceMilesCalculator() {
         {eligibleForPriority ? (
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2">
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Priority Slot</div>
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Priority Slot
+              </div>
               <label className="inline-flex items-center gap-2 h-10 px-3 rounded-md border border-input bg-background text-sm">
                 <input
                   type="checkbox"
@@ -610,7 +610,9 @@ export function ServiceMilesCalculator() {
             {planPerks.canLockPreferredDriver ? (
               <>
                 <div className="space-y-2">
-                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Locked Driver</div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                    Locked Driver
+                  </div>
                   <label className="inline-flex items-center gap-2 h-10 px-3 rounded-md border border-input bg-background text-sm">
                     <input
                       type="checkbox"
@@ -624,7 +626,9 @@ export function ServiceMilesCalculator() {
                   </label>
                 </div>
                 <div className="space-y-2">
-                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Preferred Driver</div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                    Preferred Driver
+                  </div>
                   <select
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                     value={preferredDriverId}
@@ -652,14 +656,28 @@ export function ServiceMilesCalculator() {
           </div>
         ) : null}
 
+        {quote && (
+          <div className="space-y-1 text-sm">
+            <p className="font-semibold">Confirm your route</p>
+            <ol className="list-decimal pl-5">
+              {quote.routeAddresses.map((address, i) => (
+                <li key={i}>{address}</li>
+              ))}
+            </ol>
+          </div>
+        )}
         <div className="flex flex-wrap gap-3">
-          <Button type="button" onClick={getQuote} disabled={!canQuote || quoteLoading}>
+          <Button
+            type="button"
+            onClick={getQuote}
+            disabled={!canQuote || quoteLoading || submitting}
+          >
             {quoteLoading ? 'Quoting...' : 'Get Quote'}
           </Button>
           {quote ? (
             <>
-              <Button type="button" variant="outline" onClick={submit} disabled={!quote}>
-                Accept
+              <Button type="button" variant="outline" onClick={submit} disabled={submitting}>
+                {submitting ? 'Submitting…' : 'Accept'}
               </Button>
               <Button
                 type="button"
@@ -683,7 +701,7 @@ export function ServiceMilesCalculator() {
         <Card className="p-5 sm:p-6 space-y-3">
           <div className="text-sm font-semibold">Complete Overage Payment</div>
           <div className="text-sm text-muted-foreground">
-            Pay ${ (overagePayment.amountCents / 100).toFixed(2) } to unlock dispatch.
+            Pay ${(overagePayment.amountCents / 100).toFixed(2)} to unlock dispatch.
           </div>
           <StripePaymentForm
             amountCents={overagePayment.amountCents}

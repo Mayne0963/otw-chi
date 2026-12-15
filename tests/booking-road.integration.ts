@@ -1,0 +1,314 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, afterEach, beforeEach, it, expect, vi } from 'vitest';
+import { db } from './postgres';
+import { POST as quote } from '@/app/api/delivery-requests/quote/route';
+import { POST as submit } from '@/app/api/delivery-requests/submit/route';
+import { POST as order } from '@/app/api/requests/route';
+import { createRequestAction } from '@/app/actions/request';
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  notify: vi.fn(),
+  email: vi.fn(),
+  fetch: vi.fn(),
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
+vi.mock('@/lib/db', async () => {
+  const { db } = await import('./postgres');
+  return { prisma: db, getPrisma: () => db };
+});
+vi.mock('@/lib/auth/roles', () => ({ getCurrentUser: mocks.auth }));
+vi.mock('@/lib/auth/server', () => ({
+  getNeonSession: mocks.auth,
+  extractNeonAuthUserId: (u: { neonAuthId: string }) => u.neonAuthId,
+}));
+vi.mock('@/lib/otw-true', async (original) => ({
+  ...(await original<typeof import('@/lib/otw-true')>()),
+  syncOtwTrueEmployeeAccessForUser: async () => null,
+}));
+vi.mock('@/lib/services/zapier', () => ({ sendZapierWebhook: mocks.notify }));
+vi.mock('@/lib/otw-slack', () => ({ canSendSlackOtwRequestAlerts: () => false }));
+vi.mock('@/lib/email/transactional', () => ({ canSendTransactionalEmails: () => true }));
+vi.mock('@/lib/customer-acknowledgements', () => ({
+  sendDeliveryRequestAcknowledgementEmail: mocks.email,
+}));
+
+const post = (body: object, key: string = randomUUID()) =>
+  new Request('http://localhost/test', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify(body),
+  });
+const addresses = ['100 Pickup', '200 Stop', '300 Destination'];
+const request = {
+  pickup: addresses[0],
+  dropoff: addresses[2],
+  pickupLat: 0,
+  pickupLng: 0,
+  dropoffLat: 0,
+  dropoffLng: 0,
+  serviceType: 'FOOD',
+  milesEstimate: 0.01,
+  costEstimate: 1,
+};
+const memberInput = {
+  pickupAddress: addresses[0],
+  dropoffAddress: addresses[2],
+  intermediateAddresses: [addresses[1]],
+  numberOfStops: 2,
+  serviceType: 'FOOD',
+  scheduledStart: new Date(Date.now() + 3600000).toISOString(),
+  travelMinutes: 1,
+};
+let userId: string;
+async function member() {
+  const plan = await db.membershipPlan.create({
+    data: { name: randomUUID(), monthlyServiceMiles: 150, priorityLevel: 100 },
+  });
+  await db.membershipSubscription.create({ data: { userId, planId: plan.id } });
+  return plan;
+}
+async function getQuote() {
+  await member();
+  const response = await quote(post(memberInput));
+  expect(response.status).toBe(200);
+  const data = await response.json();
+  expect(data.travelMinutes).toBe(24);
+  expect(data.routeAddresses).toEqual(addresses.map((a) => a + ', IN'));
+  return {
+    ...memberInput,
+    quoteToken: data.quoteToken,
+    travelMinutes: data.travelMinutes,
+    isScheduled: true,
+  };
+}
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  vi.stubEnv('HERE_API_KEY', 'fixture-only');
+  vi.stubEnv('SERVICE_MILES_QUOTE_SECRET', 'fixture-only');
+  vi.stubEnv('OTW_DISPATCH_BASE_LAT', '41');
+  vi.stubEnv('OTW_DISPATCH_BASE_LNG', '-85');
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'true');
+  vi.stubGlobal('fetch', mocks.fetch);
+  mocks.fetch.mockImplementation(async (input: URL | string) => {
+    const url = new URL(input);
+    const q = url.searchParams.get('q');
+    if (q) {
+      const index = addresses.indexOf(q);
+      return Response.json({
+        items:
+          index === -1
+            ? []
+            : [
+                {
+                  position: { lat: 42 + index, lng: -85 },
+                  resultType: 'houseNumber',
+                  scoring: { queryScore: 1 },
+                  address: { label: q + ', IN' },
+                },
+              ],
+      });
+    }
+    const legs = url.searchParams.getAll('via').length + 1;
+    return Response.json({
+      routes: [
+        {
+          sections: Array.from({ length: legs }, () => ({
+            summary: { length: 8046.72, duration: 720 },
+          })),
+        },
+      ],
+    });
+  });
+  const neonAuthId = randomUUID();
+  const user = await db.user.create({
+    data: {
+      neonAuthId,
+      email: neonAuthId + '@example.invalid',
+      serviceMilesWallet: { create: { balanceMiles: 150 } },
+    },
+  });
+  userId = user.id;
+  mocks.auth.mockResolvedValue(user);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+afterAll(async () => {
+  await db.$disconnect();
+});
+
+it('stores a server-priced road quote despite false browser miles, amounts and coordinates', async () => {
+  const response = await order(post(request));
+  expect(response.status).toBe(200);
+  const data = await response.json();
+  const saved = await db.deliveryRequest.findUniqueOrThrow({ where: { id: data.id } });
+  expect(saved).toMatchObject({
+    userId,
+    deliveryFeeCents: 1098,
+    deliveryFeePaid: false,
+    pickupAddress: '100 Pickup, IN',
+    serviceMilesFinal: 5,
+    quoteBreakdown: {
+      road: {
+        serviceMiles: 5,
+        repositionMiles: 10,
+        travelMinutes: 12,
+        positioning: { seconds: 720 },
+        repositioning: { seconds: 720 },
+      },
+      tariff: { totalCents: 1098 },
+    },
+  });
+  expect(JSON.stringify(saved.quoteBreakdown)).not.toContain('fixture-only');
+});
+it('uses the same road tariff for the server form action', async () => {
+  const form = new FormData();
+  form.set('bookingId', randomUUID());
+  form.set('pickup', request.pickup);
+  form.set('dropoff', request.dropoff);
+  form.set('miles', '0.01');
+  await createRequestAction(form);
+  expect(await db.deliveryRequest.findFirstOrThrow({ where: { userId } })).toMatchObject({
+    deliveryFeeCents: 1098,
+    quoteBreakdown: { road: { serviceMiles: 5 } },
+  });
+});
+it('rejects unroutable requests before creating an order or sending messages', async () => {
+  expect((await order(post({ ...request, pickup: 'Not a place' }))).status).toBe(422);
+  mocks.fetch.mockRejectedValue(new Error('fixture-only'));
+  const response = await order(post(request));
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain('fixture-only');
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(mocks.notify).not.toHaveBeenCalled();
+  expect(mocks.email).not.toHaveBeenCalled();
+});
+it('keeps inactive planning nonbinding when routing is unavailable', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  vi.stubEnv('HERE_API_KEY', '');
+  const response = await order(post({ ...request, pickupLat: 42, dropoffLat: 43 }));
+  expect(await response.json()).toMatchObject({ leadOnly: true, paymentRequired: false });
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+it('binds the quote to stops, schedule, duration, actor and benefit', async () => {
+  const input = await getQuote();
+  for (const change of [
+    { travelMinutes: 1 },
+    { pickupAddress: '999 Other' },
+    { intermediateAddresses: ['999 Other'] },
+    { scheduledFor: new Date(Date.now() + 7200000).toISOString() },
+    { otwTrueBenefitType: 'COMMUTE_RIDE' },
+    { quoteToken: undefined },
+    { quoteToken: 'invalid-signature' },
+  ]) {
+    expect([400, 409]).toContain((await submit(post({ ...input, ...change }))).status);
+  }
+  mocks.auth.mockResolvedValue({ id: randomUUID(), email: 'other@example.invalid' });
+  expect((await submit(post(input))).status).toBe(403);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(mocks.email).not.toHaveBeenCalled();
+});
+it('prevents changed plan terms from silently altering a signed quote', async () => {
+  const input = await getQuote();
+  const sub = await db.membershipSubscription.findUniqueOrThrow({ where: { userId } });
+  await db.membershipPlan.update({
+    where: { id: sub.planId! },
+    data: { advanceDiscountMax: 8, updatedAt: new Date(Date.now() + 5000) },
+  });
+  expect((await submit(post(input))).status).toBe(409);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+it('serializes repeated acceptance of one quote and sends one acknowledgement', async () => {
+  const input = await getQuote();
+  const urls = mocks.fetch.mock.calls.map(([url]) => new URL(url));
+  expect(urls.find((url) => url.searchParams.has('via'))?.searchParams.getAll('via')).toEqual([
+    '43,-85',
+  ]);
+  const responses = await Promise.all(
+    [1, 2, 3].map(() => submit(post({ ...input, idempotencyKey: randomUUID() }))),
+  );
+  const bodies = await Promise.all(responses.map((r) => r.json()));
+  expect(bodies).toEqual(Array(3).fill(expect.objectContaining({ id: expect.any(String) })));
+  expect(new Set(bodies.map((b) => b.id)).size).toBe(1);
+  const rows = await db.deliveryRequest.findMany({ where: { userId } });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    scheduledFor: new Date(input.scheduledStart),
+    quoteBreakdown: { road: { travelMinutes: 24, serviceMiles: 10 } },
+  });
+  const wallet = await db.serviceMilesWallet.findUniqueOrThrow({ where: { userId } });
+  expect(wallet.balanceMiles).toBe(150 - rows[0].serviceMilesFinal!);
+  expect(await db.serviceMilesLedger.count({ where: { walletId: wallet.id } })).toBe(1);
+  expect(mocks.email).toHaveBeenCalledTimes(1);
+});
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  cache: (fn: unknown) => fn,
+}));
+
+it.each([true, false])(
+  'recovers concurrent standard orders once with membership %s',
+  async (hasPlan) => {
+    if (hasPlan) await member();
+    const key = randomUUID();
+    const body = {
+      ...request,
+      orderReference: 'fixture-order',
+      pickupInstructions: 'Use side entrance',
+    };
+    const results = await Promise.all(Array.from({ length: 3 }, () => order(post(body, key))));
+    const payloads = await Promise.all(results.map((r) => r.json()));
+    expect(payloads).toEqual(Array(3).fill(expect.objectContaining({ id: expect.any(String) })));
+    expect(new Set(payloads.map((p) => p.id)).size).toBe(1);
+    const rows = await db.deliveryRequest.findMany({ where: { userId } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      orderReference: 'fixture-order',
+      pickupInstructions: 'Use side entrance',
+    });
+    mocks.fetch.mockClear();
+    expect(await (await order(post(body, key))).json()).toMatchObject({
+      id: rows[0].id,
+      replayed: true,
+    });
+    expect((await order(post({ ...body, notes: 'Changed request' }, key))).status).toBe(409);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(mocks.email).toHaveBeenCalledTimes(1);
+    expect(mocks.notify).toHaveBeenCalledTimes(1);
+    expect(await db.serviceMilesLedger.count({ where: { deliveryRequestId: rows[0].id } })).toBe(
+      hasPlan ? 1 : 0,
+    );
+  },
+);
+
+it('deduplicates form submissions and rewards', async () => {
+  const form = new FormData();
+  form.set('bookingId', randomUUID());
+  form.set('pickup', request.pickup);
+  form.set('dropoff', request.dropoff);
+  await Promise.all([createRequestAction(form), createRequestAction(form)]);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(1);
+  expect(await db.nipTransaction.count({ where: { userId } })).toBe(1);
+  expect(mocks.notify).toHaveBeenCalledTimes(1);
+});
+
+it('rejects an incomplete multi-stop route instead of pricing only the first section', async () => {
+  await member();
+  const provider = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementation(async (input) => {
+    if (new URL(input).searchParams.has('via'))
+      return Response.json({
+        routes: [{ sections: [{ summary: { length: 100, duration: 60 } }] }],
+      });
+    return provider(input);
+  });
+  expect((await quote(post(memberInput))).status).toBe(503);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});

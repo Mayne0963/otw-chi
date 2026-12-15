@@ -1,3 +1,6 @@
+import { checkBooking } from './booking-replay';
+import { bookingLocations, type BookingRoad } from './booking-route';
+import type { calculatePriceBreakdownCents } from './pricing';
 import { prisma } from './db';
 import { releaseCardAttempt } from './release-card-attempt';
 import { getStripe } from './stripe';
@@ -9,11 +12,7 @@ import { getMembershipPlanPerks } from './membership-perks';
 import { computeOverage } from './overage';
 import { addLineItem, getPeriodKey, recomputePeriodTotal, upsertPeriod } from './overage-invoice';
 import { consumeOtwTrueBenefit, isOtwTrueBenefitType } from './otw-true';
-import {
-  buildRequestRouteSnapshot,
-  getChargeableStopCount,
-  type RequestRouteStopInput,
-} from './request-stops';
+import { getChargeableStopCount } from './request-stops';
 import {
   Prisma,
   DeliveryRequestStatus,
@@ -27,28 +26,33 @@ import {
 export interface SubmitDeliveryRequestInput {
   userId: string;
   serviceType: ServiceType;
-  pickupAddress: string;
-  dropoffAddress: string;
-  pickupLocation?: RequestRouteStopInput | null;
-  dropoffLocation?: RequestRouteStopInput | null;
-  intermediateStops?: RequestRouteStopInput[];
   notes?: string;
   scheduledStart: Date;
   scheduledFor?: Date | null;
   isScheduled?: boolean;
   scheduleWindowMinutes?: number;
-  travelMinutes: number;
+  road: BookingRoad;
+  quotedPlan?: { id: string; version: string };
+  tariff?: ReturnType<typeof calculatePriceBreakdownCents>;
   quotedAt?: Date;
   waitMinutes?: number;
   sitAndWait?: boolean;
-  numberOfStops?: number;
   returnOrExchange?: boolean;
   cashHandling?: boolean;
   peakHours?: boolean;
   prioritySlot?: boolean;
   preferredDriverId?: string;
   lockToPreferred?: boolean;
-  idempotencyKey?: string;
+  idempotencyKey: string;
+  fingerprint?: string;
+  instructions?: Pick<
+    DeliveryRequest,
+    | 'orderReference'
+    | 'pickupInstructions'
+    | 'dropoffInstructions'
+    | 'pickupCodeType'
+    | 'pickupCodeText'
+  >;
   payWithMiles?: boolean;
   overageBillingModeOverride?: OverageBillingMode;
 
@@ -71,6 +75,7 @@ export interface SubmitDeliveryRequestInput {
 
 export interface SubmitDeliveryRequestResult {
   request: DeliveryRequest;
+  replayed: boolean;
   paymentRequired: boolean;
   overageMiles: number;
   overageCents: number;
@@ -200,9 +205,9 @@ export async function ensureOveragePaymentIntentForRequest(
 }
 
 export async function submitDeliveryRequest(
-  input: SubmitDeliveryRequestInput
+  input: SubmitDeliveryRequestInput,
 ): Promise<SubmitDeliveryRequestResult> {
-  const { userId, serviceType, travelMinutes, scheduledStart, payWithMiles = true } = input;
+  const { userId, serviceType, scheduledStart, payWithMiles = true } = input;
 
   const hasScheduledFor =
     input.scheduledFor instanceof Date && !Number.isNaN(input.scheduledFor.getTime());
@@ -214,8 +219,14 @@ export async function submitDeliveryRequest(
     ? new Date(scheduledFor.getTime() - DEFAULT_DISPATCH_LEAD_MINUTES * 60 * 1000)
     : null;
 
-  const txResult = await prisma.$transaction(
+  const booking = prisma.$transaction(
     async (tx) => {
+      if (input.idempotencyKey) {
+        const existing = await tx.deliveryRequest.findUnique({
+          where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+        });
+        if (existing) return checkBooking(existing, input.fingerprint);
+      }
       const user = await tx.user.findUnique({
         where: { id: userId },
         include: {
@@ -229,26 +240,35 @@ export async function submitDeliveryRequest(
       });
 
       if (!user) throw new Error('User not found');
-      if (!user.membership || user.membership.status !== 'ACTIVE') {
+      if (
+        !user.membership ||
+        user.membership.status !== 'ACTIVE' ||
+        (user.membership.currentPeriodEnd && user.membership.currentPeriodEnd <= new Date())
+      ) {
         throw new Error('Active membership required');
       }
 
       const plan = user.membership.plan;
       if (!plan) throw new Error('Membership plan not found');
+      if (
+        input.quotedPlan &&
+        (input.quotedPlan.id !== plan.id ||
+          input.quotedPlan.version !== plan.updatedAt.toISOString())
+      )
+        throw new Error('Plan changed. Quote expired.');
       const planPerks = getMembershipPlanPerks(plan);
       const requestedOtwTrueBenefit = isOtwTrueBenefitType(input.otwTrueBenefitType)
         ? input.otwTrueBenefitType
         : null;
       let consumedOtwTrueBenefit: Awaited<ReturnType<typeof consumeOtwTrueBenefit>> | null = null;
 
-      const routeStopsSnapshot = buildRequestRouteSnapshot({
-        pickup: input.pickupLocation ?? undefined,
-        intermediateStops: input.intermediateStops,
-        dropoff: input.dropoffLocation ?? undefined,
-      });
-      const numberOfStops = routeStopsSnapshot
-        ? getChargeableStopCount(routeStopsSnapshot.stops.length)
-        : Math.max(1, Math.round(Math.max(1, input.numberOfStops ?? 1)));
+      const {
+        pickupLocation,
+        dropoffLocation,
+        routeStops: routeStopsSnapshot,
+      } = bookingLocations(input.road);
+      const travelMinutes = input.road.travelMinutes;
+      const numberOfStops = getChargeableStopCount(routeStopsSnapshot.stops.length);
       if (numberOfStops > 1 && !planPerks.canUseMultiStop) {
         throw new Error('Multi-stop requests require an active OTW Elite or higher membership');
       }
@@ -260,7 +280,9 @@ export async function submitDeliveryRequest(
       }
 
       const wantsPriority =
-        Boolean(input.prioritySlot) || Boolean(input.preferredDriverId) || Boolean(input.lockToPreferred);
+        Boolean(input.prioritySlot) ||
+        Boolean(input.preferredDriverId) ||
+        Boolean(input.lockToPreferred);
       if (wantsPriority && !planPerks.canUsePrioritySlot) {
         throw new Error('Priority scheduling is not enabled for this plan');
       }
@@ -280,23 +302,15 @@ export async function submitDeliveryRequest(
         });
       }
 
-      if (!consumedOtwTrueBenefit && !isServiceTypeAllowedForPlan(plan.allowedServiceTypes, serviceType)) {
+      if (
+        !consumedOtwTrueBenefit &&
+        !isServiceTypeAllowedForPlan(plan.allowedServiceTypes, serviceType)
+      ) {
         throw new Error(`Service type ${serviceType} not allowed for this plan`);
       }
 
       if (input.cashHandling && !planPerks.canUseCashHandling) {
         throw new Error('Cash handling is not allowed for this plan');
-      }
-
-      if (input.idempotencyKey) {
-        const existing = await tx.deliveryRequest.findFirst({
-          where: { userId, idempotencyKey: input.idempotencyKey },
-        });
-        if (existing) {
-          return {
-            request: existing,
-          };
-        }
       }
 
       const quotedAt = input.quotedAt ?? new Date();
@@ -366,8 +380,8 @@ export async function submitDeliveryRequest(
             throw new Error(
               `Overage credit limit exceeded for ${periodKey}. Available credit: ${Math.max(
                 0,
-                plan.overageCreditLimitCents - totalCents
-              )} cents.`
+                plan.overageCreditLimitCents - totalCents,
+              )} cents.`,
             );
           }
 
@@ -417,7 +431,10 @@ export async function submitDeliveryRequest(
       const effectivePaymentRequired = consumedOtwTrueBenefit ? false : paymentRequired;
       const quoteBreakdown = {
         ...quote.quoteBreakdown,
+        bookingFingerprint: input.fingerprint ?? null,
         routeStops: routeStopsSnapshot,
+        road: input.road,
+        tariff: input.tariff ?? null,
         dispatchPreferences: {
           prioritySlot: Boolean(input.prioritySlot),
           preferredDriverId: input.preferredDriverId ?? null,
@@ -438,9 +455,10 @@ export async function submitDeliveryRequest(
         data: {
           userId,
           serviceType,
-          pickupAddress: input.pickupAddress,
-          dropoffAddress: input.dropoffAddress,
+          pickupAddress: pickupLocation.address,
+          dropoffAddress: dropoffLocation.address,
           notes: input.notes ?? null,
+          ...input.instructions,
           restaurantName: input.restaurantName ?? null,
           restaurantWebsite: input.restaurantWebsite ?? null,
           receiptImageData: input.receiptImageData ?? null,
@@ -480,7 +498,7 @@ export async function submitDeliveryRequest(
           otwTrueBenefitYear: consumedOtwTrueBenefit?.benefitYear ?? null,
           otwTrueEmployeeId: consumedOtwTrueBenefit?.employeeId ?? null,
 
-          waitMinutes: input.waitMinutes ?? 10,
+          waitMinutes: input.waitMinutes ?? 0,
         },
       });
 
@@ -538,10 +556,21 @@ export async function submitDeliveryRequest(
 
       return {
         request,
+        replayed: false,
       };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
+
+  const txResult = await booking.catch(async (error) => {
+    // A concurrent submission may win the unique key or serializable write.
+    if (!input.idempotencyKey || !['P2002', 'P2034'].includes(error?.code)) throw error;
+    const existing = await prisma.deliveryRequest.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+    });
+    if (!existing) throw error;
+    return checkBooking(existing, input.fingerprint);
+  });
 
   let overagePaymentIntentId = txResult.request.overagePaymentIntentId;
   let overageClientSecret: string | null = null;
@@ -562,6 +591,7 @@ export async function submitDeliveryRequest(
 
   return {
     request: txResult.request,
+    replayed: txResult.replayed,
     paymentRequired: txResult.request.paymentRequired,
     overageMiles: txResult.request.overageMiles,
     overageCents: txResult.request.overageCents,
