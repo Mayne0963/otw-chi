@@ -7,7 +7,7 @@ import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwStatPill from '@/components/ui/otw/OtwStatPill';
 
 type SummaryResponse = {
-  command?: {windowDays:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean}>};
+  command?: {windowDays:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;dueFollowUps:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean;stage:string;followUpAt:string|null;salesNote:string}>};
   totals: {
     leads: number;
     events: number;
@@ -64,6 +64,27 @@ type SummaryResponse = {
 
 const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 
+function SalesEditor({lead}:{lead:{id:string;stage:string;followUpAt:string|null;salesNote:string}}){
+ const [stage,setStage]=useState(lead.stage);
+ const [date,setDate]=useState(lead.followUpAt?new Date(Date.parse(lead.followUpAt)-new Date(lead.followUpAt).getTimezoneOffset()*60000).toISOString().slice(0,16):'');
+ const [note,setNote]=useState(lead.salesNote);
+ const [status,setStatus]=useState('');
+ const [busy,setBusy]=useState(false);
+ async function save(){
+  setBusy(true);setStatus('');
+  try{
+   const res=await fetch('/api/admin/otw/leads/'+encodeURIComponent(lead.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({stage,followUpAt:date?new Date(date).toISOString():null,salesNote:note})});
+   if(!res.ok)throw new Error('Unable to save');
+   setStatus('Saved. Refresh to update pipeline totals.');
+  }catch{setStatus('Unable to save. Retry.');}finally{setBusy(false);}
+ }
+ return <div className="mt-3 grid gap-2">
+ <label>Sales stage<select className="block w-full bg-black border border-white/20 rounded p-2" value={stage} onChange={e=>setStage(e.target.value)}>{['NEW','CONTACTED','CONSULTATION','PROPOSAL','WON','LOST'].map(s=><option key={s}>{s}</option>)}</select></label>
+ <label>Follow-up (local time)<input className="block w-full bg-black border border-white/20 rounded p-2" type="datetime-local" value={date} onChange={e=>setDate(e.target.value)}/></label>
+ <label>Sales notes<textarea className="block w-full bg-black border border-white/20 rounded p-2" maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/></label>
+ <button type="button" disabled={busy} onClick={save} className="rounded border border-otwGold p-2">{busy?'Saving…':'Save sales update'}</button>
+ <p role="status">{status}</p></div>;
+}
 function safeNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
@@ -177,6 +198,7 @@ export default function AdminOtwAnalyticsPage() {
             <p className="text-xs text-white/60">Last 30 days of booking leads. Forecasts, not contracted or collected revenue. Highest forecast per customer email; {summary.command.truncated?'limited to latest 1,000 bookings.':'up to 1,000 bookings.'}</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <OtwStatPill label="Unique prospects" value={String(summary.command.uniqueProspects)} tone="neutral"/>
+              <OtwStatPill label="Due follow-ups" value={String(summary.command.dueFollowUps)} tone="gold"/>
               <OtwStatPill label="High priority" value={String(summary.command.highPriority)} tone="gold"/>
               <OtwStatPill label="Potential monthly revenue" value={money(summary.command.forecastCents)} tone="gold"/>
               <OtwStatPill label="Potential monthly profit" value={money(summary.command.forecastProfitCents)} tone="neutral"/>
@@ -187,6 +209,7 @@ export default function AdminOtwAnalyticsPage() {
                 <div className="font-semibold">{p.businessName || p.name || 'Customer'} · {p.priority} ({p.score}/100)</div>
                 <div className="text-sm">{p.email || 'No email'} · {p.recommendation.replaceAll('_',' ').toLowerCase()}</div>
                 <div className="text-sm">{money(p.forecastCents)}/month potential · {p.requiresQuoteReview?'Quote review required':'Road route calculated'}</div>
+                <SalesEditor lead={p}/>
               </div>)}
             </div>
           </OtwCard>}
