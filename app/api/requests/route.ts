@@ -15,6 +15,7 @@ import {
 } from '@/lib/membership';
 import { getMembershipPlanPerks, resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
 import { getProfitRoadRoute } from '@/lib/otw-profit-routing';
+import { qualifyRevenueLead } from '@/lib/otw-revenue-engine';
 import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import {
@@ -170,6 +171,7 @@ export async function POST(req: Request) {
             intermediateStops: (data.intermediateStops ?? []).map(stop => ({ address: stop.address })),
             estimatedMiles: opportunity.serviceMiles,
             profitEstimate: opportunity,
+            revenueQualification: qualifyRevenueLead({customerType:data.customerType ?? 'PERSONAL',frequency:data.frequency ?? 'ONCE',opportunity}),
             estimateVerified: opportunity.verified,
             scheduledFor: data.scheduledFor ?? null,
             customerType: data.customerType ?? 'PERSONAL',
