@@ -22,13 +22,13 @@ export function calculateProfitQuote(input: {
   const profitCents = priceCents - operatingCents - processingCents;
   return { version: 1, totalMiles, serviceMiles: input.serviceMiles, repositionMiles: input.repositionMiles, minutes: input.minutes, vehicleCents, laborCents, adminCents:c.adminCents, directExpenseCents:extra, operatingCents, processingCents, priceCents, profitCents, margin:profitCents/priceCents, config:c };
 }
-export function estimateBookingOpportunity(input: { straightLineMiles: number; stops: number; frequency: string; customerType: string }) {
+export function estimateBookingOpportunity(input: { straightLineMiles: number; stops: number; frequency: string; customerType: string; roadRoute?: {serviceMiles:number;repositionMiles:number;minutes:number} }) {
   // Planning only: road distance and deadhead must be replaced with verified routing before fulfillment.
   const serviceMiles = Math.max(0.1,input.straightLineMiles)*1.3;
   const repositionMiles = serviceMiles;
   const minutes = Math.ceil((serviceMiles+repositionMiles)*3 + 10 + input.stops*5);
-  const quote = calculateProfitQuote({serviceMiles,repositionMiles,minutes});
+  const quote = calculateProfitQuote(input.roadRoute ?? {serviceMiles,repositionMiles,minutes});
   const counts: Record<string,number> = {ONCE:0,WEEKLY:4.33,MULTIPLE_WEEKLY:13,DAILY:22,MONTHLY:1};
   const monthlyJobs = counts[input.frequency] ?? 0;
-  return { ...quote, verified:false, distanceMethod:'STRAIGHT_LINE_PLANNING_MULTIPLIER', monthlyJobs, potentialMonthlyRevenueCents:Math.round(monthlyJobs*quote.priceCents), potentialMonthlyProfitCents:Math.round(monthlyJobs*quote.profitCents), membershipReview: monthlyJobs*quote.priceCents >= (input.customerType==='BUSINESS'?69900:9900), consolidationReview:monthlyJobs>=4 };
+  return { ...quote, verified:Boolean(input.roadRoute), distanceMethod:input.roadRoute?'HERE_ROAD_ROUTE':'STRAIGHT_LINE_PLANNING_MULTIPLIER', monthlyJobs, potentialMonthlyRevenueCents:Math.round(monthlyJobs*quote.priceCents), potentialMonthlyProfitCents:Math.round(monthlyJobs*quote.profitCents), membershipReview: monthlyJobs*quote.priceCents >= (input.customerType==='BUSINESS'?69900:9900), consolidationReview:monthlyJobs>=4 };
 }
