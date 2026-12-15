@@ -3,10 +3,11 @@ import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { MembershipStatus, OverageBillingMode, OverageStatus, Prisma } from '@prisma/client';
+import { statusMap, resolveCurrentPeriodEndDate } from '@/lib/stripe-subscription';
 import { getPrisma } from '@/lib/db';
 import { constructStripeEvent, getStripe } from '@/lib/stripe';
 import { redeemPromoCode } from '@/lib/promo-code';
-import { activateMembershipAtomically } from '@/lib/membership-activation';
+import { activateMembershipInTransaction } from '@/lib/membership-activation';
 import { evaluateDeliveryRequestLock } from '@/lib/refunds/lock';
 import { sendZapierWebhook } from '@/lib/services/zapier';
 
@@ -30,50 +31,93 @@ export async function POST(req: Request) {
 
   try {
     event = constructStripeEvent(body, signature, webhookSecret);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    console.error(`Webhook signature verification failed.`, message);
-    return new NextResponse(`Webhook Error: ${message}`, { status: 400 });
+  } catch {
+    return new NextResponse('Invalid webhook signature', { status: 400 });
   }
+  if (!event.id) return new NextResponse('Missing event ID', { status: 400 });
 
-  const prisma = getPrisma();
-  const stripe = getStripe();
-
+  const db = getPrisma();
   try {
-    await prisma.stripeWebhookEvent.create({
-      data: {
-        stripeEventId: event.id,
-        type: event.type,
-      },
+    // Existing receipts predate processedAt. Never replay them automatically.
+    const previous = await db.stripeWebhookEvent.findUnique({
+      where: { stripeEventId: event.id }, select: { id: true },
     });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return new NextResponse(null, { status: 200 });
+    if (previous) return new NextResponse(null, { status: 200 });
+    const context = await prepareSubscription(event);
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const notification = await db.$transaction(async tx => {
+          const receipt = await tx.stripeWebhookEvent.createMany({
+            data: [{ stripeEventId: event.id, type: event.type, processedAt: new Date() }],
+            skipDuplicates: true,
+          });
+          if (!receipt.count) return;
+          return applyEvent(tx, event, context);
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+
+        // No external side effects during a transaction or its retries.
+        if (notification) {
+          await sendZapierWebhook('payment_received', notification).catch(() => {
+            console.error('Post-commit payment notification failed');
+          });
+        }
+        return new NextResponse(null, { status: 200 });
+      } catch (error) {
+        if (attempt < 2 && error instanceof Prisma.PrismaClientKnownRequestError &&
+            (error.code === 'P2034' || error.code === 'P2002')) continue;
+        throw error;
+      }
     }
-    throw error;
+  } catch {
+    console.error('Webhook processing failed', event.id, event.type);
   }
+  return new NextResponse('Webhook handler failed', { status: 500 });
+}
 
-  const statusMap: Record<string, MembershipStatus> = {
-    active: 'ACTIVE',
-    past_due: 'PAST_DUE',
-    canceled: 'CANCELED',
-    unpaid: 'PAST_DUE',
-    incomplete: 'TRIALING',
-    incomplete_expired: 'CANCELED',
-    trialing: 'TRIALING',
-    paused: 'INACTIVE',
-  };
+function objectId(value: string | { id: string } | null | undefined) {
+  return typeof value === 'string' ? value : value?.id;
+}
 
-  function resolveCurrentPeriodEndDate(
-    subscription: Stripe.Subscription,
-  ): Date | undefined {
-    const currentPeriodEnd = (
-      subscription as Stripe.Subscription & { current_period_end?: number }
-    ).current_period_end;
-    if (typeof currentPeriodEnd !== 'number') return undefined;
-    return new Date(currentPeriodEnd * 1000);
+function invoiceSubscription(invoice: Stripe.Invoice) {
+  const legacy = invoice as Stripe.Invoice & { subscription?: string | Stripe.Subscription };
+  return objectId(invoice.parent?.subscription_details?.subscription ?? legacy.subscription);
+}
+
+// Provider requests run outside database transactions, even on transaction retries.
+async function prepareSubscription(event: Stripe.Event) {
+  let subscription: Stripe.Subscription | undefined;
+  let fallback: Stripe.Checkout.Session | undefined;
+  if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.paid') {
+    const invoice = event.data.object;
+    const id = invoiceSubscription(invoice);
+    if (id && invoice.metadata?.purpose !== 'overage_invoice') {
+      subscription = await getStripe().subscriptions.retrieve(id);
+    }
+  } else if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    const session = event.data.object;
+    const id = objectId(session.subscription);
+    if (id && session.metadata?.purpose !== 'order_payment' && session.payment_status === 'paid') {
+      subscription = await getStripe().subscriptions.retrieve(id, { expand: ['latest_invoice'] });
+    }
+    return { subscription, fallback };
+  } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
+    subscription = event.data.object;
   }
+  const metadata = subscription?.metadata;
+  if (subscription && (!metadata?.userId || (!metadata.planCode && !metadata.planName))) {
+    const sessions = await getStripe().checkout.sessions.list({ subscription: subscription.id, limit: 1 });
+    fallback = sessions.data[0];
+  }
+  return { subscription, fallback };
+}
 
+async function applyEvent(
+  prisma: Prisma.TransactionClient,
+  event: Stripe.Event,
+  prepared: Awaited<ReturnType<typeof prepareSubscription>>,
+): Promise<Record<string, unknown> | undefined> {
+  let notification: Record<string, unknown> | undefined;
   async function findUserIdFromMetadata(metadata?: Stripe.Metadata | null) {
     const userId = metadata?.userId ? String(metadata.userId) : undefined;
     const neonAuthUserId = metadata?.neonAuthUserId ? String(metadata.neonAuthUserId) : undefined;
@@ -90,7 +134,8 @@ export async function POST(req: Request) {
   }
 
   async function resolveSubscriptionContext(subscription: Stripe.Subscription, knownSession?: Stripe.Checkout.Session) {
-    const stripeCustomerId = subscription.customer as string;
+    const stripeCustomerId = objectId(subscription.customer);
+    if (!stripeCustomerId) throw new Error('Missing Stripe customer');
     let userId: string | undefined = await findUserIdFromMetadata(knownSession?.metadata || subscription.metadata);
 
     // 1. Resolve User
@@ -113,23 +158,11 @@ export async function POST(req: Request) {
 
     // FALLBACK: If userId or plan info is missing, fetch Checkout Session (if not provided)
     if ((!userId || (!planCode && !planName)) && !knownSession) {
-      console.log(`[Stripe Webhook] Missing userId or plan metadata. Attempting to fetch Checkout Session for sub ${subscription.id}...`);
-      try {
-        const sessions = await stripe.checkout.sessions.list({ subscription: subscription.id, limit: 1 });
-        const session = sessions.data[0];
-        if (session?.metadata) {
-           console.log(`[Stripe Webhook] Found Checkout Session ${session.id}. Checking metadata...`, session.metadata);
-           
-           if (!userId) {
-             userId = await findUserIdFromMetadata(session.metadata);
-             if (userId) console.log(`[Stripe Webhook] Recovered userId ${userId} from session metadata.`);
-           }
-
-           if (!planCode) planCode = session.metadata.planCode ? String(session.metadata.planCode) : undefined;
-           if (!planName) planName = session.metadata.planName ? String(session.metadata.planName) : undefined;
-        }
-      } catch (err) {
-        console.error(`[Stripe Webhook] Failed to fetch checkout sessions:`, err);
+      const session = prepared.fallback;
+      if (session?.metadata) {
+        if (!userId) userId = await findUserIdFromMetadata(session.metadata);
+        planCode ??= session.metadata.planCode;
+        planName ??= session.metadata.planName;
       }
     }
 
@@ -139,8 +172,9 @@ export async function POST(req: Request) {
     }
 
     // 2. Resolve Plan
-    const status = statusMap[subscription.status] || 'ACTIVE';
+    const status = statusMap[subscription.status] ?? 'INACTIVE';
     const priceId = subscription.items.data[0]?.price?.id;
+    if (!priceId) throw new Error('Missing subscription price');
     
     let planRecord = priceId
       ? await prisma.membershipPlan.findFirst({ where: { stripePriceId: priceId } })
@@ -164,12 +198,11 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!planRecord) {
-        console.warn(`[Stripe Webhook] CRITICAL: Could not resolve plan for subscription ${subscription.id}. Price: ${priceId}, Metadata:`, subscription.metadata);
-    } else {
-        console.log(`[Stripe Webhook] Resolved plan: ${planRecord.name} (ID: ${planRecord.id})`);
-    }
 
+
+    if (planRecord?.stripePriceId && planRecord.stripePriceId !== priceId) {
+      throw new Error('Mismatched subscription price');
+    }
     const currentPeriodEnd = resolveCurrentPeriodEndDate(subscription);
 
     return {
@@ -184,27 +217,13 @@ export async function POST(req: Request) {
 
   async function upsertMembershipFromStripeSubscription(subscription: Stripe.Subscription) {
     const context = await resolveSubscriptionContext(subscription);
-    if (!context) return;
+    if (!context) throw new Error("Missing subscription owner");
 
-    let invoiceId = typeof subscription.latest_invoice === 'string' 
-      ? subscription.latest_invoice 
-      : subscription.latest_invoice?.id;
-
-    // If we have an invoice and a resolved plan, use atomic activation to ensure consistency
-    if (invoiceId && context.planRecord) {
-        console.log(`[Stripe Webhook] Delegating subscription update to atomic activation (Invoice: ${invoiceId})`);
-        await activateMembershipAtomically({
-            ...context,
-            planRecord: context.planRecord,
-            invoiceId,
-            subscriptionId: subscription.id
-        });
-        return;
-    }
-
+    // Lifecycle updates do not prove payment. Only a settled invoice or paid
+    // checkout may allocate miles.
     const { userId, status, priceId, planRecord, currentPeriodEnd, stripeCustomerId } = context;
 
-    console.log(`[Stripe Webhook] Manual upsert for sub ${subscription.id} (No invoice or plan record). Status: ${status}`);
+
 
     await prisma.membershipSubscription.upsert({
       where: { userId },
@@ -229,14 +248,20 @@ export async function POST(req: Request) {
   }
 
   async function createStripePaymentTransaction(input: {
+    stripeReference: string;
     userId: string;
     amountCents: number;
     orderId?: string | null;
     status?: string;
     metadata?: Record<string, unknown>;
   }) {
-    await prisma.paymentTransaction.create({
+    if (!input.stripeReference || !Number.isSafeInteger(input.amountCents) || input.amountCents < 0) {
+      throw new Error('Invalid payment reference or amount');
+    }
+    const result = await prisma.paymentTransaction.createMany({
+      skipDuplicates: true,
       data: {
+        stripeReference: input.stripeReference,
         userId: input.userId,
         amountCents: input.amountCents,
         currency: 'usd',
@@ -246,6 +271,11 @@ export async function POST(req: Request) {
         metadata: (input.metadata ?? {}) as Prisma.InputJsonValue,
       },
     });
+    if (result.count) return true;
+    const existing = await prisma.paymentTransaction.findUnique({ where: { stripeReference: input.stripeReference } });
+    if (!existing || existing.userId !== input.userId || existing.amountCents !== input.amountCents ||
+        existing.orderId !== (input.orderId ?? null)) throw new Error('Payment reference conflict');
+    return false;
   }
 
   async function resolveOveragePeriodFromInvoice(invoice: Stripe.Invoice) {
@@ -258,7 +288,7 @@ export async function POST(req: Request) {
 
     if (periodId) {
       return prisma.overageInvoicePeriod.findUnique({
-        where: { id: periodId },
+        where: { id: periodId, userId },
       });
     }
 
@@ -276,10 +306,13 @@ export async function POST(req: Request) {
 
   async function markOverageInvoicePaid(invoice: Stripe.Invoice) {
     const period = await resolveOveragePeriodFromInvoice(invoice);
-    if (!period) return;
+    if (!period || (period.stripeInvoiceId && period.stripeInvoiceId !== invoice.id)) {
+      throw new Error('Unknown overage invoice');
+    }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.overageInvoicePeriod.update({
+    if (period.totalCents !== invoice.amount_paid) throw new Error('Overage amount mismatch');
+    {
+      await prisma.overageInvoicePeriod.update({
         where: { id: period.id },
         data: {
           status: OverageStatus.PAID,
@@ -287,17 +320,17 @@ export async function POST(req: Request) {
         },
       });
 
-      await tx.overageLineItem.updateMany({
+      await prisma.overageLineItem.updateMany({
         where: { periodId: period.id },
         data: { status: OverageStatus.PAID },
       });
 
-      const lineItems = await tx.overageLineItem.findMany({
+      const lineItems = await prisma.overageLineItem.findMany({
         where: { periodId: period.id },
         select: { deliveryRequestId: true },
       });
 
-      await tx.deliveryRequest.updateMany({
+      await prisma.deliveryRequest.updateMany({
         where: {
           id: { in: lineItems.map((item) => item.deliveryRequestId) },
         },
@@ -307,9 +340,10 @@ export async function POST(req: Request) {
           paymentRequired: false,
         },
       });
-    });
+    }
 
     await createStripePaymentTransaction({
+      stripeReference: invoice.id,
       userId: period.userId,
       amountCents: invoice.amount_paid || 0,
       orderId: `OVERAGE:${period.periodKey}`,
@@ -324,10 +358,13 @@ export async function POST(req: Request) {
 
   async function markOverageInvoiceFailed(invoice: Stripe.Invoice) {
     const period = await resolveOveragePeriodFromInvoice(invoice);
-    if (!period) return;
+    if (!period || (period.stripeInvoiceId && period.stripeInvoiceId !== invoice.id)) {
+      throw new Error('Unknown overage invoice');
+    }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.overageInvoicePeriod.update({
+    if (period.status === OverageStatus.PAID) return;
+    {
+      await prisma.overageInvoicePeriod.update({
         where: { id: period.id },
         data: {
           status: OverageStatus.FAILED,
@@ -335,17 +372,17 @@ export async function POST(req: Request) {
         },
       });
 
-      await tx.overageLineItem.updateMany({
+      await prisma.overageLineItem.updateMany({
         where: { periodId: period.id },
         data: { status: OverageStatus.FAILED },
       });
 
-      const lineItems = await tx.overageLineItem.findMany({
+      const lineItems = await prisma.overageLineItem.findMany({
         where: { periodId: period.id },
         select: { deliveryRequestId: true },
       });
 
-      await tx.deliveryRequest.updateMany({
+      await prisma.deliveryRequest.updateMany({
         where: {
           id: { in: lineItems.map((item) => item.deliveryRequestId) },
         },
@@ -355,27 +392,33 @@ export async function POST(req: Request) {
         },
       });
 
-      await tx.membershipSubscription.updateMany({
+      await prisma.membershipSubscription.updateMany({
         where: { userId: period.userId },
         data: { status: MembershipStatus.PAST_DUE },
       });
-    });
+    }
   }
 
-  try {
+  {
     if (event.type === 'payment_intent.succeeded') {
       const paymentIntent = event.data.object as Stripe.PaymentIntent;
       const metadata = paymentIntent.metadata ?? {};
 
+      if (metadata.purpose === 'overage_payment' || metadata.purpose === 'delivery_fee') {
+        if (!metadata.deliveryRequestId || !metadata.userId || paymentIntent.currency !== 'usd' ||
+            paymentIntent.amount_received <= 0) throw new Error('Invalid request payment');
+      }
       if (metadata.purpose === 'overage_payment') {
         const deliveryRequestId = metadata.deliveryRequestId ? String(metadata.deliveryRequestId) : null;
         const userId = metadata.userId ? String(metadata.userId) : null;
 
         if (deliveryRequestId && userId) {
-          await prisma.deliveryRequest.updateMany({
+          const settled = await prisma.deliveryRequest.updateMany({
             where: {
               id: deliveryRequestId,
               userId,
+              overageCents: paymentIntent.amount_received,
+              overagePaymentIntentId: paymentIntent.id,
             },
             data: {
               paymentRequired: false,
@@ -384,7 +427,9 @@ export async function POST(req: Request) {
             },
           });
 
+          if (!settled.count) throw new Error('Overage payment mismatch');
           await createStripePaymentTransaction({
+            stripeReference: paymentIntent.id,
             userId,
             amountCents: paymentIntent.amount_received || paymentIntent.amount || 0,
             orderId: deliveryRequestId,
@@ -408,6 +453,10 @@ export async function POST(req: Request) {
             select: {
               id: true,
               deliveryFeePaid: true,
+              deliveryFeeCents: true,
+              overageBillingMode: true,
+              overageStatus: true,
+              overageCents: true,
               paymentRequired: true,
               deliveryPaymentIntentId: true,
               serviceType: true,
@@ -421,23 +470,28 @@ export async function POST(req: Request) {
             },
           });
 
-          if (deliveryRequest) {
+          if (!deliveryRequest || deliveryRequest.deliveryFeeCents !== paymentIntent.amount_received ||
+              deliveryRequest.deliveryPaymentIntentId !== paymentIntent.id) throw new Error('Delivery payment mismatch');
+
+          {
+            const needsOverage = deliveryRequest.overageBillingMode === OverageBillingMode.INSTANT &&
+              deliveryRequest.overageStatus !== OverageStatus.PAID && deliveryRequest.overageCents > 0;
             if (
               !deliveryRequest.deliveryFeePaid ||
-              deliveryRequest.paymentRequired ||
-              deliveryRequest.deliveryPaymentIntentId !== paymentIntent.id
+              deliveryRequest.paymentRequired !== needsOverage
             ) {
               await prisma.deliveryRequest.update({
                 where: { id: deliveryRequest.id },
                 data: {
                   deliveryFeePaid: true,
-                  paymentRequired: false,
+                  paymentRequired: needsOverage,
                   deliveryPaymentIntentId: paymentIntent.id,
                 },
               });
             }
 
-            await createStripePaymentTransaction({
+            const recorded = await createStripePaymentTransaction({
+              stripeReference: paymentIntent.id,
               userId,
               amountCents: paymentIntent.amount_received || paymentIntent.amount || 0,
               orderId: deliveryRequestId,
@@ -449,7 +503,7 @@ export async function POST(req: Request) {
             });
 
             // Trigger Zapier Webhook for Paid Order
-            await sendZapierWebhook('payment_received', {
+            if (recorded) notification = {
               schemaVersion: 1,
               requestId: paymentIntent.id,
               submittedAt: new Date((paymentIntent.created ?? Math.floor(Date.now() / 1000)) * 1000).toISOString(),
@@ -479,7 +533,7 @@ export async function POST(req: Request) {
               status: 'Paid / Booked',
               paymentSource: 'delivery_fee',
               stripePaymentIntentId: paymentIntent.id,
-            });
+            };
           }
         }
       }
@@ -496,6 +550,8 @@ export async function POST(req: Request) {
             where: {
               id: deliveryRequestId,
               userId,
+              deliveryFeePaid: false,
+              deliveryPaymentIntentId: paymentIntent.id,
             },
             data: {
               paymentRequired: true,
@@ -505,10 +561,13 @@ export async function POST(req: Request) {
           });
         }
       }
-    } else if (event.type === 'checkout.session.completed') {
+    } else if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       const session = event.data.object as Stripe.Checkout.Session;
 
+      if (session.payment_status !== 'paid' &&
+          !(session.payment_status === 'no_payment_required' && session.amount_total === 0)) return;
       if (session.metadata?.purpose === 'order_payment') {
+        if (session.currency !== 'usd' || session.amount_total === null) throw new Error('Invalid order currency or total');
         const metadataUserId = await findUserIdFromMetadata(session.metadata);
         const metadataRequestId = session.metadata.deliveryRequestId
           ? String(session.metadata.deliveryRequestId)
@@ -520,6 +579,7 @@ export async function POST(req: Request) {
         const requestSelect = {
           id: true,
           userId: true,
+          deliveryCheckoutSessionId: true,
           overageBillingMode: true,
           overageStatus: true,
           overageMiles: true,
@@ -556,6 +616,9 @@ export async function POST(req: Request) {
         }
 
         if (draft) {
+          if (draft.deliveryCheckoutSessionId && draft.deliveryCheckoutSessionId !== session.id) {
+            throw new Error('Checkout session mismatch');
+          }
           const couponCode = session.metadata.couponCode || null;
           const parsedMetadataDiscountCents = session.metadata.discountCents
             ? Number.parseInt(session.metadata.discountCents, 10)
@@ -600,7 +663,14 @@ export async function POST(req: Request) {
             }
           }
 
-          await sendZapierWebhook('payment_received', {
+          const recorded = await createStripePaymentTransaction({
+            stripeReference: objectId(session.payment_intent) ?? session.id,
+            userId: draft.userId,
+            amountCents: session.amount_total ?? 0,
+            orderId: draft.id,
+            metadata: { purpose: 'order_payment', stripeCheckoutSessionId: session.id },
+          });
+          if (recorded) notification = {
             schemaVersion: 1,
             requestId: session.id,
             submittedAt: new Date((session.created ?? Math.floor(Date.now() / 1000)) * 1000).toISOString(),
@@ -630,133 +700,77 @@ export async function POST(req: Request) {
             status: 'Paid / Booked',
             paymentSource: 'order_payment',
             stripeCheckoutSessionId: session.id,
-            stripePaymentIntentId: session.payment_intent ?? null,
-          });
+            stripePaymentIntentId: objectId(session.payment_intent) ?? null,
+          };
         } else {
-          console.warn(
-            `[Stripe Webhook] Unable to match order payment session ${session.id} to a delivery request.`,
-            {
-              metadataRequestId,
-              clientReferenceRequestId,
-              metadataUserId: metadataUserId ?? null,
-            },
-          );
+          throw new Error('Order payment not matched');
         }
-        return new NextResponse(null, { status: 200 });
+        return notification;
       }
 
-      const userId = await findUserIdFromMetadata(session.metadata);
-      if (!userId) {
-        return new NextResponse('Webhook Error: No user ID in metadata', { status: 400 });
+      const subscriptionId = objectId(session.subscription);
+      if (!subscriptionId || session.payment_status !== 'paid') return;
+      const subscription = prepared.subscription;
+      if (!subscription || subscription.id !== subscriptionId) throw new Error('Missing subscription');
+      const context = await resolveSubscriptionContext(subscription, session);
+      const invoiceId = objectId(session.invoice);
+      if (objectId(subscription.latest_invoice) && objectId(subscription.latest_invoice) !== invoiceId) {
+        // A delayed checkout event cannot establish the terms of another period.
+        return;
       }
-
-      const subscriptionId = session.subscription ? String(session.subscription) : undefined;
-      
-      if (subscriptionId) {
-        // Expand latest_invoice to ensure we have the ID for idempotency
-        const subscription = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice'] });
-        const context = await resolveSubscriptionContext(subscription, session);
-
-        if (context && context.planRecord) {
-            let invoiceId = typeof session.invoice === 'string' ? session.invoice : undefined;
-            if (!invoiceId && subscription.latest_invoice) {
-                invoiceId = typeof subscription.latest_invoice === 'string' 
-                  ? subscription.latest_invoice 
-                  : subscription.latest_invoice.id;
-            }
-
-            // Only activate if paid
-            if (session.payment_status === 'paid' && invoiceId) {
-                console.log(`[Stripe Webhook] atomic activation via Checkout Session for sub ${subscriptionId}`);
-                await activateMembershipAtomically({
-                    ...context,
-                    planRecord: context.planRecord,
-                    invoiceId,
-                    subscriptionId
-                });
-            } else {
-                console.warn(`[Stripe Webhook] Session ${session.id} not paid or no invoice. Status: ${session.payment_status}`);
-            }
-        } else {
-            console.warn(`[Stripe Webhook] Context invalid or plan missing for session ${session.id}. Skipping activation.`);
-        }
-      } else {
-        console.warn(`[Stripe Webhook] Checkout session ${session.id} missing subscription ID. Skipping membership activation.`);
+      if (!context?.planRecord || !invoiceId || context.stripeCustomerId !== objectId(session.customer)) {
+        throw new Error('Incomplete membership checkout');
       }
+      await activateMembershipInTransaction(prisma, {
+        ...context, planRecord: context.planRecord, invoiceId, subscriptionId,
+      });
     } else if (event.type === 'customer.subscription.created') {
       const subscription = event.data.object as Stripe.Subscription;
       await upsertMembershipFromStripeSubscription(subscription);
     } else if (event.type === 'customer.subscription.updated') {
       const subscription = event.data.object as Stripe.Subscription;
       await upsertMembershipFromStripeSubscription(subscription);
-    } else if (event.type === 'invoice.payment_succeeded') {
+    } else if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.paid') {
       const invoice = event.data.object as Stripe.Invoice;
+      if (invoice.status !== 'paid') return;
+      if (invoice.currency !== 'usd') throw new Error('Unexpected invoice currency');
       if (invoice.metadata?.purpose === 'overage_invoice') {
         await markOverageInvoicePaid(invoice);
-        return new NextResponse(null, { status: 200 });
+        return;
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const subscriptionField = (invoice as any).subscription;
-      const subscriptionId = typeof subscriptionField === 'string' 
-        ? subscriptionField 
-        : subscriptionField?.id;
-
-      if (!subscriptionId) {
-        return new NextResponse(null, { status: 200 }); // One-time invoice? Ignore for now
-      }
-
-      // 1. Resolve Context (Outside Transaction)
-      // We fetch the subscription to get the latest status and period
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+      const subscriptionId = invoiceSubscription(invoice);
+      if (!subscriptionId) return;
+      const subscription = prepared.subscription;
+      if (!subscription || subscription.id !== subscriptionId) throw new Error('Missing subscription');
       const context = await resolveSubscriptionContext(subscription);
-      
-      if (!context) {
-          console.warn(`[Stripe Webhook] Invoice paid but context resolution failed for sub ${subscriptionId}`);
-          return new NextResponse(null, { status: 200 });
+      if (!context?.planRecord || context.stripeCustomerId !== objectId(invoice.customer)) {
+        throw new Error('Unresolved invoice owner or plan');
       }
-
-      const { userId, status, priceId, planRecord, currentPeriodEnd, stripeCustomerId } = context;
-
-      if (!planRecord) {
-         console.warn(`[Stripe Webhook] Invoice paid but no plan resolved for sub ${subscriptionId}`);
-         return new NextResponse(null, { status: 200 });
-      }
-
-      console.log(`[Stripe Webhook] Processing atomic activation for user ${userId}, plan ${planRecord.name}`);
-
-      // 2. Atomic Transaction via Shared Helper
-      // This handles:
-      // - Upserting MembershipSubscription
-      // - Updating User (stripeCustomerId)
-      // - Granting Miles (idempotently via invoiceId)
-      // - Setting Status to ACTIVE (or whatever Stripe says, usually active if paid)
-      try {
-        await activateMembershipAtomically({
-          userId,
-          subscriptionId,
-          stripeCustomerId,
-          status, // Ideally 'ACTIVE' if payment succeeded
-          currentPeriodEnd,
-          priceId,
-          planRecord,
-          invoiceId: invoice.id, // CRITICAL: Used for ledger idempotency (externalRef)
+      // Mid-cycle adjustments collect money without starting a new credit period.
+      if (invoice.billing_reason !== 'subscription_update' && invoice.billing_reason !== 'subscription_threshold') {
+        await activateMembershipInTransaction(prisma, {
+          ...context, planRecord: context.planRecord, subscriptionId, invoiceId: invoice.id,
         });
-      } catch (err) {
-        console.error(`[Stripe Webhook] Atomic activation failed for sub ${subscriptionId}:`, err);
-        // We throw so Stripe retries (unless it's a known non-retryable error)
-        throw err;
       }
-
+      if (invoice.amount_paid > 0) {
+        await createStripePaymentTransaction({
+          stripeReference: invoice.id,
+          userId: context.userId,
+          amountCents: invoice.amount_paid,
+          metadata: { purpose: 'membership_invoice', stripeInvoiceId: invoice.id, subscriptionId },
+        });
+      }
     } else if (event.type === 'invoice.payment_failed') {
       const invoice = event.data.object as Stripe.Invoice;
       if (invoice.metadata?.purpose === 'overage_invoice') {
         await markOverageInvoiceFailed(invoice);
-        return new NextResponse(null, { status: 200 });
+        return;
       }
     } else if (event.type === 'customer.subscription.deleted') {
       const subscription = event.data.object as Stripe.Subscription;
-      const stripeCustomerId = subscription.customer as string;
+      const stripeCustomerId = objectId(subscription.customer);
+      if (!stripeCustomerId) throw new Error('Missing Stripe customer');
       
       let userId: string | undefined = await findUserIdFromMetadata(subscription.metadata);
       if (!userId) {
@@ -787,7 +801,7 @@ export async function POST(req: Request) {
       const deliveryRequestId = charge.metadata.deliveryRequestId;
 
       if (deliveryRequestId) {
-        const lockEvaluation = await evaluateDeliveryRequestLock(deliveryRequestId);
+        const lockEvaluation = await evaluateDeliveryRequestLock(deliveryRequestId, prisma);
 
         if (lockEvaluation.locked) {
           const refundAmount = charge.amount_refunded;
@@ -821,10 +835,6 @@ export async function POST(req: Request) {
         });
       }
     }
-  } catch (error) {
-    console.error('Webhook handler failed', error);
-    return new NextResponse('Webhook handler failed', { status: 500 });
   }
-
-  return new NextResponse(null, { status: 200 });
+  return notification;
 }

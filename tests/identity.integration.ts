@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { db } from './postgres';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveSessionUser } from '@/lib/auth/session-user';
 import { getCurrentUser } from '@/lib/auth/roles';
@@ -8,13 +7,6 @@ import { syncUserOnDashboard } from '@/lib/user-sync';
 import { POST } from '@/app/api/stripe/checkout/route';
 import { createCheckoutSession } from '@/app/actions/billing';
 
-// Never consume application connection strings. Only the disposable CI service
-// or the dedicated local socket can receive these synthetic records.
-const db = new PrismaClient({
-  adapter: new PrismaPg(process.env.GITHUB_ACTIONS === 'true'
-    ? { host: '127.0.0.1', port: 5432, database: 'otw_ci', user: 'postgres', password: 'test_only' }
-    : { host: '/tmp/otw-v2-db', port: 55482, database: 'otw_ci', user: process.env.USER }),
-});
 const { session, create, retrieve } = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn(), retrieve: vi.fn() }));
 vi.mock('@/lib/db', () => ({ getPrisma: () => db }));
 vi.mock('@neondatabase/auth/next/server', () => ({ createNeonAuth: () => ({ getSession: session }) }));

@@ -736,6 +736,7 @@ model BusinessMembershipProfile {
 }
 
 model PaymentTransaction {
+  stripeReference      String?  @unique
   id                   String   @id @default(cuid())
   userId               String
   amountCents          Int

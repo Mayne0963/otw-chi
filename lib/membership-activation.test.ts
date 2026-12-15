@@ -136,12 +136,12 @@ describe('Atomic Membership Activation', () => {
 
     mockPrisma.serviceMilesWallet.findUnique.mockResolvedValue({ id: 'wallet_123', balanceMiles: 600 });
     // Mock Ledger check finding existing record
-    mockPrisma.serviceMilesLedger.findUnique.mockResolvedValue({ id: 'ledger_123' });
+    mockPrisma.serviceMilesLedger.findUnique.mockResolvedValue({ id: 'ledger_123', walletId: 'wallet_123' });
 
     const result = await activateMembershipAtomically(params);
 
     expect(result.status).toBe('ALREADY_PROCESSED');
-    // Upsert still happens (idempotent), but miles are skipped
+    expect(mockPrisma.membershipSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: {} }));
     expect(mockPrisma.membershipSubscription.upsert).toHaveBeenCalled();
     expect(mockPrisma.serviceMilesLedger.create).not.toHaveBeenCalled();
   });

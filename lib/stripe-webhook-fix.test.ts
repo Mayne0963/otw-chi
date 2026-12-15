@@ -37,7 +37,8 @@ import { getStripe } from '@/lib/stripe';
 describe('Stripe Webhook - Invoice Paid Recovery', () => {
   const mockPrisma = {
     stripeWebhookEvent: {
-      create: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     membershipSubscription: {
       findFirst: vi.fn(),
@@ -51,7 +52,7 @@ describe('Stripe Webhook - Invoice Paid Recovery', () => {
       findUnique: vi.fn(),
     },
     paymentTransaction: {
-      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     serviceMilesWallet: {
       findUnique: vi.fn(),
@@ -69,6 +70,7 @@ describe('Stripe Webhook - Invoice Paid Recovery', () => {
   };
 
   const mockStripeClient = {
+    checkout: { sessions: { list: vi.fn().mockResolvedValue({ data: [] }) } },
     subscriptions: {
       retrieve: vi.fn(),
     },
@@ -82,9 +84,13 @@ describe('Stripe Webhook - Invoice Paid Recovery', () => {
 
   it('should recover and award miles when membership is missing initially', async () => {
     const event = {
+      id: "evt_fixture",
       type: 'invoice.payment_succeeded',
       data: {
         object: {
+          id: 'in_123',
+          status: 'paid',
+          currency: 'usd',
           subscription: 'sub_123',
           customer: 'cus_123',
         },

@@ -1,0 +1,285 @@
+import { randomUUID } from 'node:crypto';
+import Stripe from 'stripe';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from './postgres';
+import { GET as sync, POST as refresh } from '@/app/api/billing/sync/route';
+import { POST } from '@/app/api/stripe/webhook/route';
+
+const { retrieve, notify, signature, session, checkout, customers, subscriptions } = vi.hoisted(() => ({
+  customers: vi.fn(),
+  subscriptions: vi.fn(),
+  session: vi.fn(),
+  checkout: vi.fn(),
+  retrieve: vi.fn(),
+  notify: vi.fn(),
+  signature: vi.fn(),
+}));
+let failPaymentWrite = false;
+const client = db.$extends({
+  query: {
+    paymentTransaction: {
+      async createMany({ args, query }) {
+        if (failPaymentWrite) throw new Error('Synthetic database failure');
+        return query(args);
+      },
+    },
+  },
+});
+vi.mock('@neondatabase/auth/next/server', () => ({ createNeonAuth: () => ({ getSession: session }) }));
+vi.mock('@/lib/db', () => ({ getPrisma: () => client }));
+vi.mock('next/headers', () => ({ headers: async () => ({ get: signature }) }));
+vi.mock('@/lib/services/zapier', () => ({ sendZapierWebhook: notify }));
+vi.mock('@/lib/stripe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/stripe')>()),
+  getStripe: () => ({
+    customers: { list: customers },
+    subscriptions: { retrieve, list: subscriptions },
+    checkout: { sessions: { retrieve: checkout } },
+  }),
+}));
+
+function event(type: string, object: object) {
+  return { id: 'evt_' + randomUUID(), type, object: 'event', data: { object } };
+}
+async function deliver(input: ReturnType<typeof event>, secret = process.env.STRIPE_WEBHOOK_SECRET!) {
+  const payload = JSON.stringify(input);
+  signature.mockReturnValueOnce(Stripe.webhooks.generateTestHeaderString({ payload, secret }));
+  return (await POST(new Request('http://localhost/api/stripe/webhook', { method: 'POST', body: payload })))
+    .status;
+}
+async function fixture() {
+  const id = randomUUID();
+  const user = await db.user.create({ data: { email: id + '@example.invalid', neonAuthId: id } });
+  const plan = await db.membershipPlan.create({
+    data: {
+      name: 'Fixture ' + id,
+      stripePriceId: 'price_' + id,
+      monthlyServiceMiles: 60,
+      rolloverCapMiles: 10,
+    },
+  });
+  const subscription = {
+    id: 'sub_' + id,
+    customer: 'cus_' + id,
+    status: 'active',
+    metadata: { userId: user.id, planName: plan.name },
+    items: { data: [{ price: { id: plan.stripePriceId } }] },
+  };
+  const invoice = {
+    id: 'in_' + id,
+    subscription: subscription.id,
+    customer: subscription.customer,
+    amount_paid: 9900,
+    currency: 'usd',
+    status: 'paid',
+  };
+  retrieve.mockResolvedValue(subscription);
+  return { user, plan, subscription, invoice };
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  failPaymentWrite = false;
+  notify.mockResolvedValue(true);
+});
+afterAll(async () => {
+  await db.$disconnect();
+});
+
+describe('signed Stripe events on PostgreSQL', () => {
+  it('rejects an invalid signature without reads from Stripe or recording the event', async () => {
+    const input = event('invoice.payment_succeeded', { subscription: 'sub_invalid' });
+    expect(await deliver(input, 'wrong-secret')).toBe(400);
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(await db.stripeWebhookEvent.count({ where: { stripeEventId: input.id } })).toBe(0);
+  });
+
+  it('retries provider failure and rolls back all writes on late DB failure', async () => {
+    const { user, invoice } = await fixture();
+    const input = event('invoice.payment_succeeded', invoice);
+    retrieve.mockRejectedValueOnce(new Error('Provider unavailable'));
+    expect(await deliver(input)).toBe(500);
+    failPaymentWrite = true;
+    expect(await deliver(input)).toBe(500);
+    expect(await db.membershipSubscription.count({ where: { userId: user.id } })).toBe(0);
+    expect(await db.serviceMilesWallet.count({ where: { userId: user.id } })).toBe(0);
+    expect(await db.stripeWebhookEvent.count({ where: { stripeEventId: input.id } })).toBe(0);
+    failPaymentWrite = false;
+    expect(await deliver(input)).toBe(200);
+    expect(await deliver(input)).toBe(200);
+    expect(retrieve).toHaveBeenCalledTimes(3);
+    expect(await db.stripeWebhookEvent.findUnique({ where: { stripeEventId: input.id } })).toMatchObject({
+      processedAt: expect.any(Date),
+    });
+    expect(await db.paymentTransaction.findMany({ where: { userId: user.id } })).toMatchObject([
+      { stripeReference: invoice.id, amountCents: 9900 },
+    ]);
+    expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } })).toMatchObject({
+      balanceMiles: 60,
+    });
+  });
+
+  it('reconciles concurrent deliveries, different event IDs, and renewal rollover', async () => {
+    const { user, invoice, subscription } = await fixture();
+    const input = event('invoice.payment_succeeded', invoice);
+    const statuses = await Promise.all([deliver(input), deliver(input), deliver(input)]);
+    expect(statuses).toEqual([200, 200, 200]);
+    const alternate = event('invoice.paid', {
+      ...invoice,
+      subscription: undefined,
+      parent: { subscription_details: { subscription: subscription.id } },
+    });
+    expect(await deliver(alternate)).toBe(200);
+    expect(await deliver(event('invoice.payment_succeeded', { ...invoice, id: 'in_' + randomUUID() }))).toBe(
+      200,
+    );
+    const wallet = await db.serviceMilesWallet.findUniqueOrThrow({
+      where: { userId: user.id },
+    });
+    expect(wallet.balanceMiles).toBe(70);
+    const ledger = await db.serviceMilesLedger.findMany({ where: { walletId: wallet.id } });
+    expect(ledger.filter((entry) => entry.transactionType === 'ADD_MONTHLY')).toHaveLength(2);
+    expect(ledger.reduce((n, entry) => n + entry.amount, 0)).toBe(wallet.balanceMiles);
+    const payments = await db.paymentTransaction.findMany({ where: { userId: user.id } });
+    expect(payments).toHaveLength(2);
+    expect(payments.reduce((n, row) => n + row.amountCents, 0)).toBe(19800);
+  });
+
+  it('does not grant miles for an unpaid subscription update', async () => {
+    const { user, invoice, subscription } = await fixture();
+    expect(
+      await deliver(
+        event('customer.subscription.updated', {
+          ...subscription,
+          latest_invoice: invoice.id,
+          status: 'past_due',
+        }),
+      ),
+    ).toBe(200);
+    expect(await db.membershipSubscription.findUnique({ where: { userId: user.id } })).toMatchObject({
+      status: 'PAST_DUE',
+    });
+    expect(await db.serviceMilesWallet.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('keeps a settled delivery paid on replay, delayed failure and notification outage', async () => {
+    const { user } = await fixture();
+    const intentId = 'pi_' + randomUUID();
+    const order = await db.deliveryRequest.create({
+      data: {
+        deliveryPaymentIntentId: intentId,
+        deliveryFeeCents: 2499,
+        userId: user.id,
+        pickupAddress: 'Fixture A',
+        dropoffAddress: 'Fixture B',
+        serviceType: 'FOOD',
+        paymentRequired: true,
+      },
+    });
+    const intent = {
+      id: intentId,
+      amount_received: 2499,
+      currency: 'usd',
+      metadata: { purpose: 'delivery_fee', deliveryRequestId: order.id, userId: user.id },
+    };
+    const success = event('payment_intent.succeeded', intent);
+    expect(await deliver(event(success.type, { ...intent, amount_received: 100 }))).toBe(500);
+    expect(await deliver(event(success.type, { ...intent, id: 'pi_other' }))).toBe(500);
+    failPaymentWrite = true;
+    expect(await deliver(success)).toBe(500);
+    expect(notify).not.toHaveBeenCalled();
+    expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
+      deliveryFeePaid: false,
+    });
+    failPaymentWrite = false;
+    notify.mockRejectedValueOnce(new Error('Notification unavailable'));
+    for (const input of [
+      success,
+      success,
+      event(success.type, intent),
+      event('payment_intent.payment_failed', intent),
+    ]) {
+      expect(await deliver(input)).toBe(200);
+    }
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(await db.paymentTransaction.count({ where: { orderId: order.id } })).toBe(1);
+    expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
+      deliveryFeePaid: true,
+      paymentRequired: false,
+    });
+  });
+});
+
+describe('membership reconciliation', () => {
+  it('ignores email-only claims and stale checkouts, then reconciles checkout and webhook once', async () => {
+    const { user, invoice, subscription } = await fixture();
+    session.mockResolvedValue({ data: { user: { id: user.neonAuthId, email: user.email } } });
+    const paid = {
+      mode: 'subscription',
+      payment_status: 'paid',
+      customer: subscription.customer,
+      customer_email: user.email,
+      invoice: invoice.id,
+      subscription: { ...subscription, latest_invoice: invoice },
+      metadata: { userId: user.id },
+    };
+    const check = async () =>
+      (await sync(new Request('http://localhost/api/billing/sync?session_id=cs_test'))).json();
+    checkout.mockResolvedValueOnce({ ...paid, metadata: {} });
+    expect(await check()).toMatchObject({ active: false, balanceMiles: 0 });
+    checkout.mockResolvedValueOnce({ ...paid, invoice: 'in_previous' });
+    expect(await check()).toMatchObject({ active: false, balanceMiles: 0 });
+    checkout.mockResolvedValueOnce({ ...paid, metadata: { userId: user.id, neonAuthUserId: 'other' } });
+    expect(await check()).toMatchObject({ active: false, balanceMiles: 0 });
+    checkout.mockResolvedValue(paid);
+    expect(await check()).toMatchObject({ active: true, balanceMiles: 60 });
+    expect(await deliver(event('invoice.payment_succeeded', invoice))).toBe(200);
+    expect(await check()).toMatchObject({ active: true, balanceMiles: 60 });
+    expect(await db.paymentTransaction.count({ where: { userId: user.id } })).toBe(1);
+    await db.membershipSubscription.update({ where: { userId: user.id }, data: { status: 'CANCELED' } });
+    expect(await check()).toMatchObject({ active: false, status: 'CANCELED', balanceMiles: 60 });
+  });
+
+  it('requires a unique metadata match to recover a Stripe customer', async () => {
+    const { user, subscription } = await fixture();
+    session.mockResolvedValue({ data: { user: { id: user.neonAuthId, email: user.email } } });
+    const check = async () =>
+      (await refresh(new Request('http://localhost/api/billing/sync', { method: 'POST' }))).json();
+    const linked = { id: subscription.customer, metadata: { userId: user.id } };
+    customers.mockResolvedValueOnce({ data: [{ ...linked, metadata: {} }] });
+    expect(await check()).toMatchObject({ synced: false });
+    customers.mockResolvedValueOnce({ data: [linked, { ...linked, id: 'other' }] });
+    expect(await check()).toMatchObject({ synced: false });
+    expect(subscriptions).not.toHaveBeenCalled();
+    customers.mockResolvedValueOnce({ data: [linked] });
+    subscriptions.mockResolvedValueOnce({ data: [subscription] });
+    expect(await check()).toMatchObject({ synced: true, status: 'ACTIVE' });
+    expect(await db.serviceMilesWallet.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it('settles the matching overage period once and ignores late failures', async () => {
+    const { user, invoice } = await fixture();
+    const period = await db.overageInvoicePeriod.create({
+      data: {
+        userId: user.id,
+        periodKey: '2026-11',
+        stripeInvoiceId: invoice.id,
+        totalCents: 1250,
+      },
+    });
+    const paid = {
+      ...invoice,
+      amount_paid: period.totalCents,
+      metadata: { userId: user.id, periodId: period.id, purpose: 'overage_invoice' },
+    };
+    expect(await deliver(event('invoice.paid', { ...paid, amount_paid: 10 }))).toBe(500);
+    expect(await deliver(event('invoice.paid', paid))).toBe(200);
+    expect(await deliver(event('invoice.payment_succeeded', paid))).toBe(200);
+    expect(await deliver(event('invoice.payment_failed', { ...paid, status: 'open' }))).toBe(200);
+    expect(await db.overageInvoicePeriod.findUnique({ where: { id: period.id } })).toMatchObject({
+      status: 'PAID',
+    });
+    expect(await db.paymentTransaction.findMany({ where: { userId: user.id } })).toMatchObject([
+      { amountCents: 1250, stripeReference: invoice.id },
+    ]);
+  });
+});

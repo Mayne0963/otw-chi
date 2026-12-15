@@ -29,3 +29,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Admin receipt export and summary endpoints | Missing | Both routes explicitly return 404 |
 | Native account binding and verified partner claims | Tested | tests/identity.integration.ts on isolated PostgreSQL with simulated sessions. Live provider behavior unverified |
 | Consumer plan selection and price validation | Tested | 13 checkout cases against migrated PostgreSQL with simulated Stripe. Sandbox settlement pending |
+| Stripe signed webhook retry, deduplication, billing sync and renewal rollover | Tested | tests/stripe-webhook.integration.ts on PostgreSQL with SDK test signatures, simulated Stripe reads and Zapier. Historical reconciliation and sandbox journeys pending |

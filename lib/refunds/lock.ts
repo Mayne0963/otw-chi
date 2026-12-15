@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 
 export interface LockEvaluationResult {
@@ -10,8 +11,10 @@ export interface LockEvaluationResult {
   refundPolicy: 'AUTO_ALLOWED' | 'LOCKED_REQUIRES_REVIEW';
 }
 
-export async function evaluateDeliveryRequestLock(deliveryRequestId: string): Promise<LockEvaluationResult> {
-  const prisma = getPrisma();
+export async function evaluateDeliveryRequestLock(
+  deliveryRequestId: string,
+  prisma: Prisma.TransactionClient = getPrisma(),
+): Promise<LockEvaluationResult> {
   
   // Load DeliveryRequest with latest ReceiptVerification and OrderConfirmation
   const deliveryRequest = await prisma.deliveryRequest.findUnique({
