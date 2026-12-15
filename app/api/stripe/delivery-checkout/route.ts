@@ -49,6 +49,9 @@ function hasOutstandingInstantOverage(request: {
 }
 
 export async function POST(req: Request) {
+  if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') {
+    return NextResponse.json({ error: 'Service activation pending. No payment or operational booking is available.' }, { status: 503 });
+  }
   try {
     const neonSession = await getNeonSession();
     const userId = extractNeonAuthUserId(neonSession);
