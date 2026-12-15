@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { buildRecurringProposal, buildBookingAcknowledgment } from '@/lib/otw-sales-messages';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
@@ -64,6 +65,16 @@ type SummaryResponse = {
 
 const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 
+function ProposalDraft({prospect:p}:{prospect:{id:string;name:string|null;businessName:string|null;forecastCents:number;requiresQuoteReview:boolean;recommendation:string}}){
+ const [kind,setKind]=useState('proposal');
+ const [status,setStatus]=useState('');
+ const draft=kind==='proposal'?buildRecurringProposal({name:p.name||p.businessName||'',forecastCents:p.forecastCents,requiresQuoteReview:p.requiresQuoteReview,recommendation:p.recommendation}):buildBookingAcknowledgment(p.id);
+ return <details className="mt-3 border border-white/10 rounded p-3"><summary>Customer communication draft</summary>
+ <select className="bg-black border rounded p-2 mt-2" value={kind} onChange={e=>{setKind(e.target.value);setStatus('');}}><option value="proposal">Service proposal</option><option value="ack">Booking acknowledgment</option></select>
+ <p className="mt-2 font-semibold">{draft.subject}</p><pre className="whitespace-pre-wrap text-sm">{draft.text}</pre>
+ <button type="button" className="border rounded p-2" onClick={async()=>{try{await navigator.clipboard.writeText(draft.subject+'\n\n'+draft.text);setStatus('Copied for review.');}catch{setStatus('Copy unavailable; select the draft text.');}}}>Copy draft</button><p role="status">{status}</p>
+ <p className="text-xs text-white/60">Review before sending. No automatic email is sent.</p></details>;
+}
 function SalesEditor({lead}:{lead:{id:string;stage:string;followUpAt:string|null;salesNote:string}}){
  const [stage,setStage]=useState(lead.stage);
  const [date,setDate]=useState(lead.followUpAt?new Date(Date.parse(lead.followUpAt)-new Date(lead.followUpAt).getTimezoneOffset()*60000).toISOString().slice(0,16):'');
@@ -210,6 +221,7 @@ export default function AdminOtwAnalyticsPage() {
                 <div className="text-sm">{p.email || 'No email'} · {p.recommendation.replaceAll('_',' ').toLowerCase()}</div>
                 <div className="text-sm">{money(p.forecastCents)}/month potential · {p.requiresQuoteReview?'Quote review required':'Road route calculated'}</div>
                 <SalesEditor lead={p}/>
+                <ProposalDraft prospect={p}/>
               </div>)}
             </div>
           </OtwCard>}
