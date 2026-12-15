@@ -13,6 +13,7 @@ import {
   getPlanCodeFromSubscription,
 } from '@/lib/membership';
 import { getMembershipPlanPerks, resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
+import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import {
   DEFAULT_DISPATCH_LEAD_MINUTES,
@@ -127,6 +128,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Request details exceed allowed limits.' }, { status: 400 });
       }
       const serviceTypes = { FOOD: 'FOOD_DELIVERY', STORE: 'STORE_PICKUP', FRAGILE: 'FRAGILE_ITEM', CONCIERGE: 'PERSONAL_ERRAND' } as const;
+      const points = [{lat:data.pickupLat,lng:data.pickupLng}, ...(data.intermediateStops ?? []), {lat:data.dropoffLat,lng:data.dropoffLng}];
+      if (!points.every(p => typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat)<=90 && Math.abs(p.lng)<=180)) {
+        return NextResponse.json({error:'Valid route coordinates required'}, {status:400});
+      }
+      const routeMiles = calculateRequestRouteMiles(points.map(p => ({lat:Number(p.lat),lng:Number(p.lng)})));
+      const opportunity = estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL'});
       const lead = await prisma.otwLead.create({
         data: {
           name: user.name || undefined,
@@ -142,7 +149,8 @@ export async function POST(req: Request) {
             pickup: data.pickup,
             dropoff: data.dropoff,
             intermediateStops: (data.intermediateStops ?? []).map(stop => ({ address: stop.address })),
-            estimatedMiles: data.milesEstimate,
+            estimatedMiles: routeMiles,
+            profitEstimate: opportunity,
             estimateVerified: false,
             scheduledFor: data.scheduledFor ?? null,
             customerType: data.customerType ?? 'PERSONAL',
@@ -155,7 +163,7 @@ export async function POST(req: Request) {
         },
         select: { id: true },
       });
-      return NextResponse.json({ id: lead.id, leadOnly: true, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
+      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity.priceCents, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
     const otwTrueEntitlement = await syncOtwTrueEmployeeAccessForUser(prisma, {
