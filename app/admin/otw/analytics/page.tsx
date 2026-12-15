@@ -7,6 +7,7 @@ import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwStatPill from '@/components/ui/otw/OtwStatPill';
 
 type SummaryResponse = {
+  command?: {windowDays:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean}>};
   totals: {
     leads: number;
     events: number;
@@ -60,6 +61,8 @@ type SummaryResponse = {
     }>;
   };
 };
+
+const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 
 function safeNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
@@ -144,7 +147,7 @@ export default function AdminOtwAnalyticsPage() {
 
   return (
     <OtwPageShell>
-      <OtwSectionHeader title="OTW Analytics" subtitle="Leads + on-site intent events (Phase 1)." />
+      <OtwSectionHeader title="OTW Command™" subtitle="Executive revenue pipeline and customer acquisition analytics." />
 
       {loading ? (
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -169,6 +172,24 @@ export default function AdminOtwAnalyticsPage() {
 
       {summary && !loading && !error ? (
         <div className="mt-4 space-y-6">
+          {summary.command && <OtwCard className="p-5 sm:p-6">
+            <h2 className="text-lg font-semibold">Recurring revenue pipeline</h2>
+            <p className="text-xs text-white/60">Last 30 days of booking leads. Forecasts, not contracted or collected revenue. Highest forecast per customer email; {summary.command.truncated?'limited to latest 1,000 bookings.':'up to 1,000 bookings.'}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <OtwStatPill label="Unique prospects" value={String(summary.command.uniqueProspects)} tone="neutral"/>
+              <OtwStatPill label="High priority" value={String(summary.command.highPriority)} tone="gold"/>
+              <OtwStatPill label="Potential monthly revenue" value={money(summary.command.forecastCents)} tone="gold"/>
+              <OtwStatPill label="Potential monthly profit" value={money(summary.command.forecastProfitCents)} tone="neutral"/>
+            </div>
+            <div className="mt-4 space-y-3">
+              {summary.command.prospects.length===0 && <p>No qualified booking leads yet.</p>}
+              {summary.command.prospects.map(p=><div key={p.id} className="rounded border border-white/10 p-3">
+                <div className="font-semibold">{p.businessName || p.name || 'Customer'} · {p.priority} ({p.score}/100)</div>
+                <div className="text-sm">{p.email || 'No email'} · {p.recommendation.replaceAll('_',' ').toLowerCase()}</div>
+                <div className="text-sm">{money(p.forecastCents)}/month potential · {p.requiresQuoteReview?'Quote review required':'Road route calculated'}</div>
+              </div>)}
+            </div>
+          </OtwCard>}
           <div className="grid gap-4 md:grid-cols-3">
             <OtwCard className="p-5 sm:p-6">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-white/55">Totals</div>
