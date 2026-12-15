@@ -9,9 +9,20 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test_only
+          POSTGRES_DB: otw_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d otw_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       SKIP_MIGRATIONS: 'true'
-      DATABASE_URL: 'postgresql://unused:unused@localhost:5432/unused'
+      DATABASE_URL: 'postgresql://postgres:test_only@127.0.0.1:5432/otw_ci'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -32,3 +43,9 @@ jobs:
       - name: Full TypeScript check
         if: success() || failure()
         run: pnpm typecheck
+      - name: Verify clean migration replay and Prisma schema parity
+        if: success() || failure()
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code

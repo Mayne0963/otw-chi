@@ -593,7 +593,7 @@ model OtwTrueEmployee {
   isActive       Boolean  @default(true)
   removedAt      DateTime?
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  updatedAt      DateTime @default(now()) @updatedAt
 
   owner        User  @relation("OtwTrueOwner", fields: [ownerUserId], references: [id])
   employeeUser User? @relation("OtwTrueEmployeeUser", fields: [employeeUserId], references: [id])
@@ -615,7 +615,7 @@ model OtwTrueEmployeeBenefitYear {
   commuteRidesUsed       Int      @default(0)
   roadsideAssistsUsed    Int      @default(0)
   createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  updatedAt              DateTime @default(now()) @updatedAt
 
   employee OtwTrueEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
