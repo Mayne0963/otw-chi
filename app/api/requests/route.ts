@@ -13,6 +13,7 @@ import {
   getPlanCodeFromSubscription,
 } from '@/lib/membership';
 import { getMembershipPlanPerks, resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
+import { getProfitRoadRoute } from '@/lib/otw-profit-routing';
 import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import {
@@ -133,7 +134,13 @@ export async function POST(req: Request) {
         return NextResponse.json({error:'Valid route coordinates required'}, {status:400});
       }
       const routeMiles = calculateRequestRouteMiles(points.map(p => ({lat:Number(p.lat),lng:Number(p.lng)})));
-      const opportunity = estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL'});
+      const lat=Number(process.env.OTW_DISPATCH_BASE_LAT ?? NaN);
+      const lng=Number(process.env.OTW_DISPATCH_BASE_LNG ?? NaN);
+      const key=process.env.HERE_API_KEY;
+      const roadRoute=key && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=90 && Math.abs(lng)<=180
+        ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
+        : undefined;
+      const opportunity = estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
       const lead = await prisma.otwLead.create({
         data: {
           name: user.name || undefined,
@@ -149,9 +156,9 @@ export async function POST(req: Request) {
             pickup: data.pickup,
             dropoff: data.dropoff,
             intermediateStops: (data.intermediateStops ?? []).map(stop => ({ address: stop.address })),
-            estimatedMiles: routeMiles,
+            estimatedMiles: opportunity.serviceMiles,
             profitEstimate: opportunity,
-            estimateVerified: false,
+            estimateVerified: opportunity.verified,
             scheduledFor: data.scheduledFor ?? null,
             customerType: data.customerType ?? 'PERSONAL',
             frequency: data.frequency ?? 'ONCE',
