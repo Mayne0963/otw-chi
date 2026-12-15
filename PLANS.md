@@ -1,0 +1,9 @@
+# Ordered gates
+Each stage depends on the prior gate. Continue independent investigation during blockers. Record failed validations until resolved.
+1. Map history, workflows, architecture and data flows. Inspect role boundaries, privacy, dependencies, restrictions, mobile, accessibility, performance, cost and deployment. Repair baseline. Require frozen install, security review, lint, static types, units, isolated migration replay with no schema drift and production build. Record manual findings and priorities.
+2. Connect server quotes to booking, scheduling, recurrence and settlement. Test complete road legs, wait and handling, configurable vehicle cost components, labor, overhead, processing and margin without double counting. Persist inputs and versions. Verify retries, webhook recovery, memberships, contracts, invoices, credits and refunds against test ledgers.
+3. Connect landing pages, SEO, calculators, registration and lead qualification to proposals and lifecycle communications. Exercise every trigger in CAPABILITIES with simulated time, consent changes, duplicate events and provider outages.
+4. Deliver Logistics and Concierge. Exercise multi-stop consolidation, service windows, dispatch concurrency, proof and exceptions with simulated drivers.
+5. Deliver Courtesy, Workforce and Fleet. Exercise shared capacity, shift changes, compliance expiry, assignment conflicts and maintenance downtime with synthetic records.
+6. Integrate Command and independent service switches. Reconcile every measure against fixtures, test role restrictions and audit changes. Show insufficient data where recommendations lack evidence.
+7. Run all GOALS journeys on isolated staging. Verify authorization, payment, communication, migration, browser, accessibility, mobile, performance and failure recovery. Rehearse rollback, document operating procedures and open reviewed release PR. No automatic production promotion.

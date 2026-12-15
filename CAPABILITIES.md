@@ -1,0 +1,27 @@
+# Capability register
+Initial source review at 2bbab95. Each row assigns its status to the listed scope as a whole. Split rows as evidence advances. Missing means no integrated implementation located yet. Recheck during manual review.
+
+Status vocabulary is Missing, In development, Implemented, Tested, Staging verified, Production deployed, Commercially active. Track deployment and activation independently with revision, environment and evidence. No live state inferred here.
+
+| Scope | Status | Evidence or gap |
+|---|---|---|
+| Customer auth, registration, business profiles and role access | In development | lib/auth, BusinessMembershipProfile. Verify tenant isolation |
+| Logistics scheduling, courier, catering, shopping, errands, multi-stop and proof | In development | DeliveryRequest, request-stops, receipts. Verify fulfillment by type |
+| Recurring bookings and route consolidation | In development | opportunity frequency and optimize-stops exist. Need occurrence and capacity tests |
+| Concierge personal and business assistance, accounts, dedicated windows, recurring arrangements and employee benefits | In development | OtwTrueEmployeeBenefitYear. Verify entitlement limits and scheduling |
+| Courtesy dealer, mechanic and contracted shared shuttles | Missing | Ride availability alone cannot prove shared routing |
+| Workforce employers, staffing agencies, sponsored shifts, recurring commutes and transport memberships | Missing | Need roster, capacity and sponsorship workflow |
+| Fleet recruitment, onboarding, availability, dispatch and performance | In development | DriverApplication, DriverProfile, DriverAssignment, telemetry |
+| Vehicle assignment, compliance, maintenance, operating costs and expansion | Missing | No dedicated vehicle model found |
+| Individual purchases, payment recovery, refunds and reconciliation | In development | delivery-submit, delivery-payment, refunds, Stripe webhook |
+| Personal and business memberships, upgrades, renewals, cancellations, recurring billing and consolidated invoices | In development | billing actions, subscriptions, invoice requests and overage periods |
+| Custom contracts and electronic acceptance | Missing | Need versioned agreement and signed evidence |
+| Mayne Miles credits and transaction history | In development | ServiceMilesWallet and ledger. Verify renewal and replay |
+| Referral rewards and customer lifetime value | Missing | Need attribution and reconciled cohorts |
+| Road estimates and margin calculation | In development | otw-profit-routing and engine. Planning fallback and fixed buffer require separate binding quote validation |
+| Industry pages, SEO, instant estimates, savings calculators, lead capture and qualification | In development | marketing, api/otw/estimate and leads. Verify conversion journeys |
+| Acknowledgments, preliminary proposals, recurring recommendations, membership conversion and follow-ups | In development | otw-sales-messages and opportunity logic. Drafts need delivery evidence |
+| Consultation scheduling, referral campaigns, feedback, renewal reminders, reengagement and internal opportunity alerts | Missing | Verify each trigger against existing automation and email services |
+| Command collections, contracted MRR, projections, expenses, gross and operating profit, driver pay, outstanding invoices and pipeline | In development | otw-revenue-engine, analytics, earnings. Reconcile source definitions |
+| Command vehicle profitability, acquisition cost, retention, membership metrics, route efficiency, capacity, utilization, alerts and expansion | In development | partial inputs only. Require supported recommendations |
+| Independent activation and nonbinding intake | In development | featureFlags and separate delivery and membership environment gates. Need division controls |
