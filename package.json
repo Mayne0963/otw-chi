@@ -24,8 +24,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.997.0",
     "@aws-sdk/s3-request-presigner": "^3.997.0",
-    "@neondatabase/auth": "0.2.0-beta.1",
-    "@neondatabase/neon-js": "0.2.0-beta.1",
+    "@neondatabase/auth": "0.7.0-beta",
     "@neondatabase/serverless": "^1.0.2",
     "@prisma/adapter-neon": "^7.4.1",
     "@prisma/client": "^7.4.1",
@@ -47,8 +46,8 @@
     "date-fns": "4.1.0",
     "dotenv": "^16.6.1",
     "lucide-react": "^0.556.0",
-    "maplibre-gl": "^5.18.0",
-    "next": "^16.1.6",
+    "maplibre-gl": "^5.24.2",
+    "next": "^16.5.2",
     "next-themes": "^0.4.6",
     "pmtiles": "^4.4.0",
     "react": "^18.3.1",
@@ -64,7 +63,14 @@
   "pnpm": {
     "overrides": {
       "@hcaptcha/react-hcaptcha": "npm:empty-module@0.0.2",
-      "@hcaptcha/loader": "npm:empty-module@0.0.2"
+      "@hcaptcha/loader": "npm:empty-module@0.0.2",
+      "cross-spawn@7.0.6": "7.1.2",
+      "better-auth@1.7.6": "1.7.30",
+      "@better-auth/core@1.7.6": "1.7.30",
+      "@better-auth/oauth-provider@1.7.6": "1.7.30",
+      "@better-fetch/fetch@1.3.2": "1.3.3",
+      "better-call@1.4.0": "1.4.6",
+      "@better-auth/passkey@1.7.6": "1.7.30"
     },
     "onlyBuiltDependencies": [
       "@prisma/engines",
@@ -78,6 +84,7 @@
   },
   "devDependencies": {
     "@prisma/adapter-pg": "7.4.1",
+    "@types/geojson": "7946.0.16",
     "@types/node": "^22.19.11",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
@@ -91,7 +98,8 @@
     "prisma": "^7.4.1",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
-    "vitest": "^2.1.9",
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12",
     "ws": "^8.19.0"
   }
 }
