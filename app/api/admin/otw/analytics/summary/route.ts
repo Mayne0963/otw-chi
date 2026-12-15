@@ -154,15 +154,16 @@ export async function GET() {
   const record=(v:unknown):Record<string,unknown>=>v && typeof v==='object' && !Array.isArray(v)?v as Record<string,unknown>:{};
   const number=(v:unknown)=>typeof v==='number' && Number.isFinite(v) && v>=0?v:0;
   const prospects=bookingLeads.slice(0,1000).flatMap(lead=>{
-    const m=record(lead.metadata), q=record(m.revenueQualification);
+    const m=record(lead.metadata), q=record(m.revenueQualification), sales=record(m.salesWorkflow);
     if(q.version!==1) return [];
-    return [{id:lead.id,name:lead.name,email:lead.email,businessName:typeof m.businessName==='string'?m.businessName:null,score:number(q.score),priority:String(q.priority),recommendation:String(q.recommendation),forecastCents:number(q.forecastCents),forecastProfitCents:number(q.forecastProfitCents),requiresQuoteReview:q.requiresQuoteReview===true}];
+    return [{id:lead.id,name:lead.name,email:lead.email,businessName:typeof m.businessName==='string'?m.businessName:null,score:number(q.score),priority:String(q.priority),recommendation:String(q.recommendation),forecastCents:number(q.forecastCents),forecastProfitCents:number(q.forecastProfitCents),requiresQuoteReview:q.requiresQuoteReview===true,stage:typeof sales.stage==='string'?sales.stage:'NEW',followUpAt:typeof sales.followUpAt==='string'?sales.followUpAt:null,salesNote:typeof sales.salesNote==='string'?sales.salesNote:''}];
   }).sort((a,b)=>b.score-a.score);
   // Use the highest forecast per email to avoid summing overlapping requests.
   const unique=new Map<string,typeof prospects[number]>();
   for(const p of prospects){const k=p.email?.trim().toLowerCase()||p.id; if(!unique.has(k)||unique.get(k)!.forecastCents<p.forecastCents)unique.set(k,p);}
   const pipeline=[...unique.values()];
-  const command={windowDays:30,truncated:bookingLeads.length>1000,qualifiedLeads:prospects.length,uniqueProspects:pipeline.length,highPriority:pipeline.filter(p=>p.priority==='HIGH').length,forecastCents:pipeline.reduce((s,p)=>s+p.forecastCents,0),forecastProfitCents:pipeline.reduce((s,p)=>s+p.forecastProfitCents,0),prospects:pipeline.sort((a,b)=>b.score-a.score).slice(0,50)};
+  const open=pipeline.filter(p=>!['WON','LOST'].includes(p.stage));
+  const command={windowDays:30,truncated:bookingLeads.length>1000,qualifiedLeads:prospects.length,uniqueProspects:pipeline.length,dueFollowUps:open.filter(p=>p.followUpAt && Date.parse(p.followUpAt)<=Date.now()).length,highPriority:open.filter(p=>p.priority==='HIGH').length,forecastCents:open.reduce((s,p)=>s+p.forecastCents,0),forecastProfitCents:open.reduce((s,p)=>s+p.forecastProfitCents,0),prospects:pipeline.sort((a,b)=>b.score-a.score).slice(0,50)};
   return NextResponse.json({
     command,
     totals: {
