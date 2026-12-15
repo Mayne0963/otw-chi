@@ -1,0 +1,34 @@
+name: OTW repository audit
+on:
+  push:
+    branches: ['otw/customer-acquisition-build-001']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SKIP_MIGRATIONS: 'true'
+      DATABASE_URL: 'postgresql://unused:unused@localhost:5432/unused'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inventory tracked application routes and capability restrictions
+        run: |
+          git ls-files app lib components prisma .github/workflows | tee /tmp/otw-inventory.txt
+          git grep -n -E 'OTW_.*ACTIVE|FEATURE_FLAG|not currently available|not yet available|coming soon|TODO|FIXME|paymentIntents[.]create|checkout[.]sessions[.]create|sendTransactionalEmail|submitDeliveryRequest' -- app lib components > /tmp/otw-findings.txt || true
+          cat /tmp/otw-findings.txt
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec prisma generate
+      - name: Full unit test suite
+        run: pnpm exec vitest run
+      - name: Full TypeScript check
+        if: success() || failure()
+        run: pnpm typecheck
