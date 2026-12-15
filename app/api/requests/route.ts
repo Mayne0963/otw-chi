@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
 import { getPrisma } from '@/lib/db';
@@ -141,7 +142,17 @@ export async function POST(req: Request) {
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
       const opportunity = estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
-      const lead = await prisma.otwLead.create({
+      // Stable per-user fingerprint within a short retry window; transaction lock
+      // serializes concurrent submissions without a schema migration.
+      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
+      const lead = await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))::text`;
+        const existing = await tx.otwLead.findFirst({
+          where: { sourcePage:'/order', createdAt:{gte:new Date(Date.now()-120000)}, metadata:{path:['bookingFingerprint'],equals:fingerprint} },
+          select:{id:true},
+        });
+        if(existing) return existing;
+        return tx.otwLead.create({
         data: {
           name: user.name || undefined,
           email: user.email,
@@ -152,6 +163,7 @@ export async function POST(req: Request) {
           message: data.notes || undefined,
           metadata: {
             bookingStatus: 'PENDING_CONFIRMATION',
+            bookingFingerprint: fingerprint,
             userId: user.id,
             pickup: data.pickup,
             dropoff: data.dropoff,
@@ -169,6 +181,7 @@ export async function POST(req: Request) {
           },
         },
         select: { id: true },
+      });
       });
       return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity.priceCents, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
