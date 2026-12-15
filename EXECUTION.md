@@ -67,3 +67,8 @@ GitHub e84a80a passed CI 49669457872, repository audit 49669457838 and profit ch
 Running units with the build environment exposed an ambient localhost origin in the HERE fixture (154/155). Isolated all four deployment inputs and added a multi-origin ordering case. The same environment passed 156/156 across 41 files. Typecheck and scoped lint passed. Full lint had 53 warnings, zero errors.
 
 Production build passed with isolated configuration and migrations disabled after the transport changes. Verify branch workflows on resume.
+
+### M1 intake boundary acceptance
+Enforce the existing 20,000-byte limit during reads even without a trustworthy length. Over-limit bodies must return 413 before storage or provider calls. Preserve exact-limit valid UTF-8 across split chunks and 400 for malformed JSON. Verify provider failure auditing and suppress raw Slack and email exceptions.
+
+Six mocked intake route cases passed including absent and inaccurate content lengths, rejected delivery, notification failures and the exact byte boundary. Full unit suite 162/162, typecheck, changed-file ESLint and isolated production build passed. No real delivery. Check push workflows on resume. M1 remains open. Prioritize tracing quote inputs into persisted delivery fees and investigating service activation boundaries, dependency risks and consent-aware retry storage.

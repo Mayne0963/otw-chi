@@ -38,7 +38,28 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
-    body = await request.json();
+    const reader = request.body?.getReader();
+    if (!reader) throw new SyntaxError('Missing JSON');
+    const bytes = new Uint8Array(MAX_BODY_BYTES);
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (size + value.byteLength > MAX_BODY_BYTES) {
+          void reader.cancel().catch(() => {});
+          return NextResponse.json(
+            { ok: false, error: 'PAYLOAD_TOO_LARGE', message: 'Request is too large.' },
+            { status: 413 },
+          );
+        }
+        bytes.set(value, size);
+        size += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
   } catch {
     return NextResponse.json(
       { ok: false, error: 'INVALID_JSON', message: 'Request body must be valid JSON.' },
@@ -81,16 +102,19 @@ export async function POST(request: Request) {
   if (canSendSlackOtwIntakeAlerts()) {
     try {
       await sendSlackOtwAutomationAlert({ requestId, payload: parsed.data });
-    } catch (slackError) {
-      console.error('[OTW AUTOMATION INTAKE] Failed to send Slack intake alert:', slackError);
+    } catch {
+      console.error('[OTW AUTOMATION INTAKE] Failed to send Slack intake alert.', requestId);
     }
   }
 
   if (parsed.data.businessType === 'otw' && canSendTransactionalEmails()) {
     try {
       await sendAutomationAcknowledgementEmail(parsed.data);
-    } catch (emailError) {
-      console.error('[OTW AUTOMATION INTAKE] Failed to send customer acknowledgment email:', emailError);
+    } catch {
+      console.error(
+        '[OTW AUTOMATION INTAKE] Failed to send customer acknowledgment email.',
+        requestId,
+      );
     }
   }
 
