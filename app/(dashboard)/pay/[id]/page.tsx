@@ -1,3 +1,4 @@
+import { resolveDeliveryFeeMilesRequired } from '@/lib/delivery-fee-settlement';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
@@ -13,32 +14,6 @@ import { shouldRequireDeliveryFeePayment } from '@/lib/delivery-payment';
 import { OverageBillingMode, OverageStatus } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
-
-function resolveDeliveryFeeMilesRequired(params: {
-  serviceMilesFinal: number | null;
-  deliveryFeeCents: number | null;
-  overageRateCentsPerMile: number | null;
-}) {
-  const milesFromQuote = Number.isFinite(params.serviceMilesFinal)
-    ? Math.max(0, Math.round(Number(params.serviceMilesFinal)))
-    : 0;
-  if (milesFromQuote > 0) {
-    return milesFromQuote;
-  }
-
-  const deliveryFeeCents = Number.isFinite(params.deliveryFeeCents)
-    ? Math.max(0, Math.round(Number(params.deliveryFeeCents)))
-    : 0;
-  const rateCentsPerMile = Number.isFinite(params.overageRateCentsPerMile)
-    ? Math.max(1, Math.round(Number(params.overageRateCentsPerMile)))
-    : 0;
-
-  if (deliveryFeeCents <= 0 || rateCentsPerMile <= 0) {
-    return 0;
-  }
-
-  return Math.max(1, Math.ceil(deliveryFeeCents / rateCentsPerMile));
-}
 
 async function hasAvailableCouponForUser(prisma: ReturnType<typeof getPrisma>, userId: string) {
   const now = new Date();
@@ -86,6 +61,7 @@ export default async function DeliveryFeePaymentPage({
     where: { id },
     select: {
       id: true,
+      status: true,
       userId: true,
       deliveryFeeCents: true,
       deliveryFeePaid: true,
@@ -122,6 +98,16 @@ export default async function DeliveryFeePaymentPage({
     redirect('/requests');
   }
 
+  if (request.status === 'CANCELED') redirect(`/requests/${request.id}`);
+  if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') {
+    return (
+      <OtwPageShell>
+        <OtwSectionHeader title="Payments paused" subtitle="Delivery payments are currently unavailable. No payment has been started." />
+        <Link href={`/requests/${request.id}`}>Return to request</Link>
+      </OtwPageShell>
+    );
+  }
+
   const deliveryAmountCents = Number.isFinite(request.deliveryFeeCents)
     ? Math.max(0, Math.round(Number(request.deliveryFeeCents)))
     : 0;
@@ -129,12 +115,11 @@ export default async function DeliveryFeePaymentPage({
 
   const requiresDeliveryPayment =
     hasOutstandingDeliveryFee &&
-    (request.paymentRequired ||
-      shouldRequireDeliveryFeePayment({
+    shouldRequireDeliveryFeePayment({
         deliveryFeeCents: request.deliveryFeeCents,
         deliveryFeePaid: request.deliveryFeePaid,
         billingMode: request.overageBillingMode,
-      }));
+      });
 
   const overageAmountCents = Number.isFinite(request.overageCents)
     ? Math.max(0, Math.round(Number(request.overageCents)))
@@ -249,6 +234,7 @@ export default async function DeliveryFeePaymentPage({
                     <div className="mt-3">
                       <PayWithServiceMilesButton
                         deliveryRequestId={request.id}
+                        scope="DELIVERY_FEE"
                         requiredMiles={deliveryFeeMilesRequired}
                       />
                     </div>
@@ -269,6 +255,7 @@ export default async function DeliveryFeePaymentPage({
                   <div className="mt-3">
                     <PayWithServiceMilesButton
                       deliveryRequestId={request.id}
+                      scope="OVERAGE"
                       requiredMiles={request.overageMiles}
                     />
                   </div>

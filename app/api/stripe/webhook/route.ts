@@ -6,7 +6,7 @@ import { MembershipStatus, OverageBillingMode, OverageStatus, Prisma } from '@pr
 import { statusMap, resolveCurrentPeriodEndDate } from '@/lib/stripe-subscription';
 import { getPrisma } from '@/lib/db';
 import { constructStripeEvent, getStripe } from '@/lib/stripe';
-import { redeemPromoCode } from '@/lib/promo-code';
+import { settleDeliveryCheckout } from '@/lib/delivery-checkout';
 import { activateMembershipInTransaction } from '@/lib/membership-activation';
 import { evaluateDeliveryRequestLock } from '@/lib/refunds/lock';
 import { sendZapierWebhook } from '@/lib/services/zapier';
@@ -413,6 +413,11 @@ async function applyEvent(
         const userId = metadata.userId ? String(metadata.userId) : null;
 
         if (deliveryRequestId && userId) {
+          const overageRequest = await prisma.deliveryRequest.findUnique({
+            where: { id: deliveryRequestId },
+            select: { deliveryFeePaid: true, deliveryFeeCents: true },
+          });
+          if (!overageRequest) throw new Error('Missing overage request');
           const settled = await prisma.deliveryRequest.updateMany({
             where: {
               id: deliveryRequestId,
@@ -421,7 +426,7 @@ async function applyEvent(
               overagePaymentIntentId: paymentIntent.id,
             },
             data: {
-              paymentRequired: false,
+              paymentRequired: !overageRequest.deliveryFeePaid && (overageRequest.deliveryFeeCents ?? 0) > 0,
               overageStatus: OverageStatus.PAID,
               overagePaymentIntentId: paymentIntent.id,
             },
@@ -567,145 +572,7 @@ async function applyEvent(
       if (session.payment_status !== 'paid' &&
           !(session.payment_status === 'no_payment_required' && session.amount_total === 0)) return;
       if (session.metadata?.purpose === 'order_payment') {
-        if (session.currency !== 'usd' || session.amount_total === null) throw new Error('Invalid order currency or total');
-        const metadataUserId = await findUserIdFromMetadata(session.metadata);
-        const metadataRequestId = session.metadata.deliveryRequestId
-          ? String(session.metadata.deliveryRequestId)
-          : null;
-        const clientReferenceRequestId = session.client_reference_id
-          ? String(session.client_reference_id)
-          : null;
-
-        const requestSelect = {
-          id: true,
-          userId: true,
-          deliveryCheckoutSessionId: true,
-          overageBillingMode: true,
-          overageStatus: true,
-          overageMiles: true,
-          overageCents: true,
-          serviceType: true,
-          pickupAddress: true,
-          dropoffAddress: true,
-          notes: true,
-          serviceMilesFinal: true,
-          couponCode: true,
-          discountCents: true,
-          tipCents: true,
-        } as const;
-
-        let draft = metadataRequestId
-          ? await prisma.deliveryRequest.findUnique({
-              where: { id: metadataRequestId },
-              select: requestSelect,
-            })
-          : null;
-
-        if (!draft && clientReferenceRequestId && clientReferenceRequestId !== metadataRequestId) {
-          draft = await prisma.deliveryRequest.findUnique({
-            where: { id: clientReferenceRequestId },
-            select: requestSelect,
-          });
-        }
-
-        if (!draft) {
-          draft = await prisma.deliveryRequest.findFirst({
-            where: { deliveryCheckoutSessionId: session.id },
-            select: requestSelect,
-          });
-        }
-
-        if (draft) {
-          if (draft.deliveryCheckoutSessionId && draft.deliveryCheckoutSessionId !== session.id) {
-            throw new Error('Checkout session mismatch');
-          }
-          const couponCode = session.metadata.couponCode || null;
-          const parsedMetadataDiscountCents = session.metadata.discountCents
-            ? Number.parseInt(session.metadata.discountCents, 10)
-            : NaN;
-          const metadataDiscountCents =
-            Number.isFinite(parsedMetadataDiscountCents) && parsedMetadataDiscountCents > 0
-              ? parsedMetadataDiscountCents
-              : null;
-          const checkoutDiscountCents = session.total_details?.amount_discount ?? 0;
-          const discountCents =
-            metadataDiscountCents !== null
-              ? metadataDiscountCents
-              : checkoutDiscountCents > 0
-                ? checkoutDiscountCents
-                : null;
-          const promoCodeId = session.metadata.promoCodeId || null;
-
-          await prisma.deliveryRequest.update({
-            where: { id: draft.id },
-            data: {
-              deliveryFeePaid: true,
-              paymentRequired:
-                draft.overageBillingMode === OverageBillingMode.INSTANT &&
-                draft.overageStatus !== OverageStatus.PAID &&
-                draft.overageMiles > 0 &&
-                (draft.overageCents ?? 0) > 0,
-              ...(couponCode ? { couponCode } : {}),
-              ...(discountCents !== null ? { discountCents } : {}),
-            },
-          });
-
-          if (promoCodeId) {
-            const redemptionUserId = metadataUserId ?? draft.userId;
-            try {
-              await redeemPromoCode(promoCodeId, redemptionUserId, draft.id, prisma);
-              console.log(
-                `[Stripe Webhook] Redeemed promo code ${promoCodeId} for user ${redemptionUserId} order ${draft.id}`,
-              );
-            } catch (err) {
-              // Ignore "already redeemed" errors for idempotency
-              console.log(`[Stripe Webhook] Promo redemption note: ${err instanceof Error ? err.message : 'Unknown'}`);
-            }
-          }
-
-          const recorded = await createStripePaymentTransaction({
-            stripeReference: objectId(session.payment_intent) ?? session.id,
-            userId: draft.userId,
-            amountCents: session.amount_total ?? 0,
-            orderId: draft.id,
-            metadata: { purpose: 'order_payment', stripeCheckoutSessionId: session.id },
-          });
-          if (recorded) notification = {
-            schemaVersion: 1,
-            requestId: session.id,
-            submittedAt: new Date((session.created ?? Math.floor(Date.now() / 1000)) * 1000).toISOString(),
-            businessType: 'otw',
-            feature: 'payments',
-            action: 'received',
-            entityType: 'job_request',
-            entityId: draft.id,
-            orderId: draft.id,
-            customerName: '',
-            customerEmail: session.customer_details?.email || session.customer_email || '',
-            customerPhone: '',
-            orderType: draft.serviceType,
-            notes: draft.notes || '',
-            milesEstimate: draft.serviceMilesFinal ?? null,
-            couponCode: couponCode ?? draft.couponCode ?? null,
-            discountCents: discountCents ?? draft.discountCents ?? null,
-            tipCents: draft.tipCents ?? null,
-            job: {
-              serviceType: draft.serviceType,
-              pickupAddress: draft.pickupAddress,
-              dropoffAddress: draft.dropoffAddress,
-              notes: draft.notes || '',
-              milesEstimate: draft.serviceMilesFinal ?? null,
-            },
-            totalAmount: (session.amount_total ?? 0) / 100,
-            status: 'Paid / Booked',
-            paymentSource: 'order_payment',
-            stripeCheckoutSessionId: session.id,
-            stripePaymentIntentId: objectId(session.payment_intent) ?? null,
-          };
-        } else {
-          throw new Error('Order payment not matched');
-        }
-        return notification;
+        return settleDeliveryCheckout(prisma, session);
       }
 
       const subscriptionId = objectId(session.subscription);

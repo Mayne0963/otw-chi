@@ -1,3 +1,4 @@
+import { deliveryPaymentUnavailable } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { OverageBillingMode, OverageStatus } from '@prisma/client';
 import { z } from 'zod';
@@ -8,10 +9,12 @@ import { ensureOveragePaymentIntentForRequest } from '@/lib/delivery-submit';
 export const runtime = 'nodejs';
 
 const createOverageIntentSchema = z.object({
-  deliveryRequestId: z.string().min(1),
-});
+  deliveryRequestId: z.string().trim().min(1),
+}).strict();
 
 export async function POST(req: Request) {
+  const unavailable = deliveryPaymentUnavailable();
+  if (unavailable) return unavailable;
   try {
     const user = await getCurrentUser();
 
@@ -37,6 +40,7 @@ export async function POST(req: Request) {
       where: { id: parsed.data.deliveryRequestId },
       select: {
         id: true,
+        status: true,
         userId: true,
         overageCents: true,
         overageMiles: true,
@@ -58,6 +62,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    if (request.status === 'CANCELED') {
+      return NextResponse.json({ error: 'Request canceled' }, { status: 409 });
+    }
+
     const amountCents = Number.isFinite(request.overageCents)
       ? Math.max(0, Math.round(Number(request.overageCents)))
       : 0;
@@ -70,7 +78,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Overage is billed on invoice for this plan' }, { status: 409 });
     }
 
-    if (request.overageStatus === OverageStatus.PAID && !request.paymentRequired) {
+    if (request.overageStatus === OverageStatus.PAID) {
       return NextResponse.json({
         alreadyPaid: true,
         paymentIntentId: request.overagePaymentIntentId,
@@ -85,13 +93,7 @@ export async function POST(req: Request) {
       paymentIntentId: paymentIntent.paymentIntentId,
       amountCents,
     });
-  } catch (error) {
-    console.error('[CREATE_OVERAGE_PAYMENT_INTENT_ERROR]', error);
-    return NextResponse.json(
-      {
-        error: 'Failed to create overage payment intent',
-      },
-      { status: 500 },
-    );
+  } catch {
+    return NextResponse.json({ error: 'Unable to initialize payment. Please retry.' }, { status: 502 });
   }
 }

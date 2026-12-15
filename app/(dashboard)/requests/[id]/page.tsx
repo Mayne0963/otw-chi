@@ -203,7 +203,7 @@ export default async function RequestDetailPage({
         requestId={id}
         checkoutSuccess={checkoutSuccess}
         sessionId={checkoutSessionId}
-        freeCheckout={freeCheckout}
+        freeCheckout={freeCheckout && request.deliveryFeePaid}
       />
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-3">

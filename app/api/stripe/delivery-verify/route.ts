@@ -1,157 +1,52 @@
-import { NextResponse } from "next/server";
-import { extractNeonAuthUserId, getNeonSession } from "@/lib/auth/server";
-import { getPrisma } from "@/lib/db";
-import { getStripe } from "@/lib/stripe";
-import { OverageBillingMode, OverageStatus } from "@prisma/client";
-import { redeemPromoCode } from "@/lib/promo-code";
+import { Prisma } from '@prisma/client';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
+import { getPrisma } from '@/lib/db';
+import { getStripe } from '@/lib/stripe';
+import { DeliveryCheckoutMismatch, settleDeliveryCheckout } from '@/lib/delivery-checkout';
+import { sendZapierWebhook } from '@/lib/services/zapier';
 
-export const runtime = "nodejs";
+export const runtime = 'nodejs';
+
+const input = z.object({ sessionId: z.string().min(1), requestId: z.string().min(1) }).strict();
 
 export async function POST(req: Request) {
   try {
-    const neonSession = await getNeonSession();
-    const neonAuthUserId = extractNeonAuthUserId(neonSession);
-    
-    if (!neonAuthUserId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const prisma = getPrisma();
-    const user = await prisma.user.findUnique({
-      where: { neonAuthId: neonAuthUserId },
-      select: {
-        id: true,
-        neonAuthId: true,
-        role: true,
+    const neonAuthId = extractNeonAuthUserId(await getNeonSession());
+    if (!neonAuthId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const parsed = input.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+    const { requestId, sessionId } = parsed.data;
+    const db = getPrisma();
+    const user = await db.user.findUnique({ where: { neonAuthId }, select: { id: true, role: true } });
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const order = await db.deliveryRequest.findFirst({
+      where: {
+        id: requestId,
+        deliveryCheckoutSessionId: sessionId,
+        ...(user.role === 'ADMIN' ? {} : { userId: user.id }),
       },
+      select: { id: true },
     });
+    if (!order) return NextResponse.json({ paid: false }, { status: 404 });
 
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    // Existing payments still reconcile when new sales are paused.
+    const session = await getStripe().checkout.sessions.retrieve(sessionId);
+    if (session.id !== sessionId || session.payment_status === 'unpaid') {
+      return NextResponse.json({ paid: false });
     }
-
-    const { sessionId } = await req.json();
-    if (!sessionId || typeof sessionId !== "string") {
-      return NextResponse.json({ error: "Invalid session" }, { status: 400 });
-    }
-
-    const stripe = getStripe();
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
-
-    if (session.payment_status !== "paid" && session.payment_status !== "no_payment_required") {
-      return NextResponse.json({ paid: false }, { status: 200 });
-    }
-
-    if (session.metadata?.purpose !== "order_payment") {
-      return NextResponse.json({ paid: false }, { status: 200 });
-    }
-
-    const requestSelect = {
-      id: true,
-      userId: true,
-      overageBillingMode: true,
-      overageStatus: true,
-      overageMiles: true,
-      overageCents: true,
-    } as const;
-
-    const metadataRequestId = session.metadata?.deliveryRequestId
-      ? String(session.metadata.deliveryRequestId)
-      : null;
-    const clientReferenceRequestId = session.client_reference_id
-      ? String(session.client_reference_id)
-      : null;
-
-    let request = metadataRequestId
-      ? await prisma.deliveryRequest.findUnique({
-          where: { id: metadataRequestId },
-          select: requestSelect,
-        })
-      : null;
-
-    if (!request && clientReferenceRequestId && clientReferenceRequestId !== metadataRequestId) {
-      request = await prisma.deliveryRequest.findUnique({
-        where: { id: clientReferenceRequestId },
-        select: requestSelect,
+    const notification = await db.$transaction((tx) => settleDeliveryCheckout(tx, session, requestId), {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+    if (notification) {
+      await sendZapierWebhook('payment_received', notification).catch(() => {
+        console.error('Post-commit payment notification failed');
       });
     }
-
-    if (!request) {
-      request = await prisma.deliveryRequest.findFirst({
-        where: { deliveryCheckoutSessionId: session.id },
-        select: requestSelect,
-      });
-    }
-
-    if (!request) {
-      return NextResponse.json({
-        paid: true,
-        synced: false,
-        reason: "request_not_found",
-        amountTotal: session.amount_total ?? null,
-        currency: session.currency ?? null,
-        metadata: session.metadata ?? null,
-      });
-    }
-
-    const isOwner = request.userId === user.id;
-    const isAdmin = user.role === "ADMIN";
-    if (!isOwner && !isAdmin) {
-      return NextResponse.json({ paid: false }, { status: 200 });
-    }
-
-    const parsedMetadataDiscountCents = session.metadata?.discountCents
-      ? Number.parseInt(session.metadata.discountCents, 10)
-      : NaN;
-    const metadataDiscountCents =
-      Number.isFinite(parsedMetadataDiscountCents) && parsedMetadataDiscountCents > 0
-        ? parsedMetadataDiscountCents
-        : null;
-    const checkoutDiscountCents = session.total_details?.amount_discount ?? 0;
-    const discountCents =
-      metadataDiscountCents !== null
-        ? metadataDiscountCents
-        : checkoutDiscountCents > 0
-          ? checkoutDiscountCents
-          : null;
-    const couponCode = session.metadata?.couponCode || null;
-    const promoCodeId = session.metadata?.promoCodeId || null;
-
-    await prisma.deliveryRequest.update({
-      where: { id: request.id },
-      data: {
-        deliveryFeePaid: true,
-        paymentRequired:
-          request.overageBillingMode === OverageBillingMode.INSTANT &&
-          request.overageStatus !== OverageStatus.PAID &&
-          request.overageMiles > 0 &&
-          (request.overageCents ?? 0) > 0,
-        ...(couponCode ? { couponCode } : {}),
-        ...(discountCents !== null ? { discountCents } : {}),
-      },
-    });
-
-    if (promoCodeId) {
-      try {
-        await redeemPromoCode(promoCodeId, request.userId, request.id, prisma);
-      } catch (error) {
-        console.warn(
-          "[STRIPE_DELIVERY_VERIFY] Promo redemption note:",
-          error instanceof Error ? error.message : "Unknown",
-        );
-      }
-    }
-
-    return NextResponse.json({
-      paid: true,
-      synced: true,
-      requestId: request.id,
-      amountTotal: session.amount_total ?? null,
-      currency: session.currency ?? null,
-      metadata: session.metadata ?? null,
-    });
+    return NextResponse.json({ paid: true, synced: true, requestId });
   } catch (error) {
-    console.error("[STRIPE_DELIVERY_VERIFY]", error);
-    return NextResponse.json({ error: "Internal Error" }, { status: 500 });
+    if (error instanceof DeliveryCheckoutMismatch) return NextResponse.json({ paid: false }, { status: 409 });
+    return NextResponse.json({ error: 'Payment verification unavailable' }, { status: 503 });
   }
 }

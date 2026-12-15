@@ -1,4 +1,5 @@
 import { prisma } from './db';
+import { releaseCardAttempt } from './release-card-attempt';
 import { getStripe } from './stripe';
 import { calculateServiceMiles } from './service-miles';
 import { isServiceTypeAllowedForPlan } from './service-miles-access';
@@ -109,6 +110,7 @@ export async function ensureOveragePaymentIntentForRequest(
   }
 
   if (
+    request.status === 'CANCELED' || request.overageStatus === OverageStatus.PAID ||
     request.overageBillingMode !== OverageBillingMode.INSTANT ||
     request.overageMiles <= 0 ||
     request.overageCents <= 0
@@ -120,7 +122,15 @@ export async function ensureOveragePaymentIntentForRequest(
 
   if (request.overagePaymentIntentId) {
     const existingIntent = await stripe.paymentIntents.retrieve(request.overagePaymentIntentId);
-    if (existingIntent.client_secret) {
+    if (existingIntent.status === 'processing' || existingIntent.status === 'succeeded') {
+      throw new Error('Overage payment awaiting reconciliation');
+    }
+    if (existingIntent.status !== 'canceled') {
+      if (!existingIntent.client_secret || existingIntent.amount !== request.overageCents ||
+          existingIntent.currency !== 'usd' || existingIntent.metadata.deliveryRequestId !== request.id ||
+          existingIntent.metadata.userId !== request.userId || existingIntent.metadata.purpose !== 'overage_payment') {
+        throw new Error('Overage payment mismatch');
+      }
       return {
         paymentIntentId: existingIntent.id,
         clientSecret: existingIntent.client_secret,
@@ -141,7 +151,7 @@ export async function ensureOveragePaymentIntentForRequest(
         userId: request.userId,
         neonAuthId: request.user.neonAuthId,
       },
-    });
+    }, { idempotencyKey: `delivery_customer:${request.userId}` });
 
     stripeCustomerId = customer.id;
     await prisma.membershipSubscription.update({
@@ -165,7 +175,7 @@ export async function ensureOveragePaymentIntentForRequest(
       },
     },
     {
-      idempotencyKey: `overage_request:${request.id}`,
+      idempotencyKey: `overage_request:${request.id}:${request.overagePaymentIntentId ?? "first"}`,
     }
   );
 
@@ -173,12 +183,15 @@ export async function ensureOveragePaymentIntentForRequest(
     throw new Error('Stripe did not return overage client secret');
   }
 
-  await prisma.deliveryRequest.update({
-    where: { id: request.id },
-    data: {
-      overagePaymentIntentId: paymentIntent.id,
+  const bound = await prisma.deliveryRequest.updateMany({
+    where: {
+      id: request.id, status: { not: 'CANCELED' }, overageStatus: { not: OverageStatus.PAID },
+      overageBillingMode: OverageBillingMode.INSTANT, overageCents: request.overageCents,
+      OR: [{ overagePaymentIntentId: request.overagePaymentIntentId }, { overagePaymentIntentId: paymentIntent.id }],
     },
+    data: { overagePaymentIntentId: paymentIntent.id },
   });
+  if (!bound.count) throw new Error('Overage payment changed');
 
   return {
     paymentIntentId: paymentIntent.id,
@@ -559,6 +572,27 @@ export async function submitDeliveryRequest(
 }
 
 export async function cancelDeliveryRequest(requestId: string, userId: string) {
+  const pending = await prisma.deliveryRequest.findFirst({
+    where: { id: requestId, userId },
+    select: {
+      status: true, completedAt: true, deliveryCheckoutSessionId: true, deliveryPaymentIntentId: true,
+      deliveryFeePaid: true, overageStatus: true, overagePaymentIntentId: true,
+    },
+  });
+  if (!pending) throw new Error('Request not found');
+  if (pending.completedAt || pending.status === DeliveryRequestStatus.DELIVERED) {
+    throw new Error('Completed requests cannot be canceled');
+  }
+  if (pending.status !== DeliveryRequestStatus.CANCELED) {
+    if (!pending.deliveryFeePaid &&
+        !(await releaseCardAttempt(requestId, pending.deliveryCheckoutSessionId, pending.deliveryPaymentIntentId, 'delivery_fee'))) {
+      throw new Error('A delivery payment is processing. Refresh the request before canceling.');
+    }
+    if (pending.overageStatus !== OverageStatus.PAID &&
+        !(await releaseCardAttempt(requestId, null, pending.overagePaymentIntentId, 'overage_payment'))) {
+      throw new Error('An overage payment is processing. Refresh the request before canceling.');
+    }
+  }
   return await prisma.$transaction(
     async (tx) => {
       const request = await tx.deliveryRequest.findFirst({
@@ -577,11 +611,27 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
         throw new Error('Completed requests cannot be canceled');
       }
 
-      const paidMiles = request.milesUsed > 0 ? request.milesUsed : request.serviceMilesFinal || 0;
       if (request.status === DeliveryRequestStatus.CANCELED) {
         return { request, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
       }
 
+      if (request.deliveryCheckoutSessionId !== pending.deliveryCheckoutSessionId ||
+          request.deliveryPaymentIntentId !== pending.deliveryPaymentIntentId ||
+          request.overagePaymentIntentId !== pending.overagePaymentIntentId) {
+        throw new Error('Payment changed. Refresh the request before canceling.');
+      }
+
+      // Only reverse actual wallet movements. A quote, card payment, or unlimited
+      // entitlement is not evidence that any miles left this wallet.
+      const wallet = request.user.serviceMilesWallet;
+      const debits = wallet && await tx.serviceMilesLedger.aggregate({
+        where: {
+          walletId: wallet.id, deliveryRequestId: request.id,
+          transactionType: ServiceMilesTransactionType.DEDUCT_REQUEST, amount: { lt: 0 },
+        },
+        _sum: { amount: true },
+      });
+      const paidMiles = Math.abs(debits?._sum.amount ?? 0);
       let refundAmount = 0;
       let feeAmount = 0;
 
@@ -620,13 +670,7 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
         return { request: updatedRequest, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
       }
 
-      if (paidMiles > 0) {
-        const wallet = await tx.serviceMilesWallet.upsert({
-          where: { userId },
-          update: {},
-          create: { userId },
-        });
-
+      if (wallet && paidMiles > 0) {
         if (wallet.balanceMiles === UNLIMITED_SERVICE_MILES) {
           return { request: updatedRequest, refundAmount: 0, feeAmount, alreadyCanceled: false };
         }
@@ -645,6 +689,7 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
             data: {
               walletId: wallet.id,
               amount: refundAmount,
+              externalRef: `request:${request.id}:CANCEL_REFUND`,
               transactionType: ServiceMilesTransactionType.ADJUST,
               deliveryRequestId: request.id,
               description: `Cancellation Refund (Fee: ${feeAmount} miles)`,

@@ -30,3 +30,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Native account binding and verified partner claims | Tested | tests/identity.integration.ts on isolated PostgreSQL with simulated sessions. Live provider behavior unverified |
 | Consumer plan selection and price validation | Tested | 13 checkout cases against migrated PostgreSQL with simulated Stripe. Sandbox settlement pending |
 | Stripe signed webhook retry, deduplication, billing sync and renewal rollover | Tested | tests/stripe-webhook.integration.ts on PostgreSQL with SDK test signatures, simulated Stripe reads and Zapier. Historical reconciliation and sandbox journeys pending |
+| Delivery checkout, return verification, miles settlement and cancellation credits | Tested | tests/delivery-payment.integration.ts covers 13 isolated cases with simulated provider calls. Paid card refunds, browser and Stripe sandbox verification remain open |

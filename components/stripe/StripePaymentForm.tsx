@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { loadStripe, type StripeElementsOptions } from "@stripe/stripe-js";
 import { Button } from "@/components/ui/button";
@@ -101,9 +101,7 @@ function PaymentForm({
 
 interface StripePaymentFormProps {
   amountCents: number;
-  couponCode?: string;
-  tipCents?: number;
-  initialClientSecret?: string;
+  initialClientSecret: string;
   returnPath?: string;
   onSuccess: (paymentIntentId: string) => void;
   onError?: (error: string) => void;
@@ -111,87 +109,17 @@ interface StripePaymentFormProps {
 
 export default function StripePaymentForm({
   amountCents,
-  couponCode,
-  tipCents,
-  initialClientSecret,
+  initialClientSecret: clientSecret,
   returnPath,
   onSuccess,
   onError,
 }: StripePaymentFormProps) {
   const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-  const [clientSecret, setClientSecret] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [isFree, setIsFree] = useState(false);
-  const { toast } = useToast();
   const stripeConfigured = Boolean(stripePublishableKey);
   const stripePromise = useMemo(() => {
     if (!stripePublishableKey) return null;
     return loadStripe(stripePublishableKey);
   }, [stripePublishableKey]);
-
-  useEffect(() => {
-    if (!stripeConfigured) {
-      setClientSecret(null);
-      setIsFree(false);
-      setLoading(false);
-      onError?.("Stripe is not configured.");
-      return;
-    }
-
-    if (initialClientSecret) {
-      setClientSecret(initialClientSecret);
-      setIsFree(false);
-      setLoading(false);
-      return;
-    }
-
-    // Create Payment Intent
-    const createPaymentIntent = async () => {
-      try {
-        setLoading(true);
-        const response = await fetch("/api/stripe/create-payment-intent", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            amountCents,
-            couponCode,
-            tipCents,
-          }),
-        });
-
-        if (!response.ok) {
-          const error = await response.json();
-          throw new Error(error.error || "Failed to create payment intent");
-        }
-
-        const data = await response.json();
-
-        if (data.free) {
-          setIsFree(true);
-          toast({
-            title: "Order is free",
-            description: "No payment required for this order",
-          });
-          // Immediately call success with a special indicator for free orders
-          onSuccess("free_order");
-        } else {
-          setClientSecret(data.clientSecret);
-        }
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : "Failed to initialize payment";
-        toast({
-          title: "Payment initialization failed",
-          description: errorMessage,
-          variant: "destructive",
-        });
-        onError?.(errorMessage);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    createPaymentIntent();
-  }, [amountCents, couponCode, tipCents, initialClientSecret, onSuccess, onError, toast, stripeConfigured]);
 
   if (!stripeConfigured) {
     return (
@@ -200,25 +128,6 @@ export default function StripePaymentForm({
           Stripe is not configured (missing publishable key).
         </p>
         <p className="mt-1 text-xs text-red-500/80">Set <code>NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY</code> in env.</p>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin" />
-        <span className="ml-2">Loading payment form...</span>
-      </div>
-    );
-  }
-
-  if (isFree) {
-    return (
-      <div className="rounded-lg border border-green-500/50 bg-green-500/10 p-4 text-center">
-        <p className="text-green-600 dark:text-green-400 font-medium">
-          This order is free! No payment required.
-        </p>
       </div>
     );
   }
@@ -250,7 +159,7 @@ export default function StripePaymentForm({
   };
 
   return (
-    <Elements stripe={stripePromise} options={options}>
+    <Elements key={clientSecret} stripe={stripePromise} options={options}>
       <PaymentForm
         clientSecret={clientSecret}
         amount={amountCents}
