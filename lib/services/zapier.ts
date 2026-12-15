@@ -1,3 +1,4 @@
+import { getWebhookUrls, isValidZapierWebhookUrl } from '@/lib/services/zapier-targets';
 const ZAPIER_TIMEOUT_MS = 5000;
 let loggedMissingWebhookUrl = false;
 
@@ -6,15 +7,6 @@ function createRequestId() {
     return crypto.randomUUID();
   }
   return `zapier_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function isValidZapierWebhookUrl(value: string) {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
 }
 
 function normalizeBusinessType(value: string) {
@@ -34,11 +26,15 @@ function buildZapierRecord(eventType: string, payload: Record<string, unknown>) 
   const suppliedRequestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
   const requestId = suppliedRequestId.length > 0 ? suppliedRequestId : createRequestId();
 
-  const suppliedSubmittedAt = typeof payload.submittedAt === 'string' ? payload.submittedAt.trim() : '';
-  const submittedAt = suppliedSubmittedAt.length > 0 ? suppliedSubmittedAt : new Date().toISOString();
+  const suppliedSubmittedAt =
+    typeof payload.submittedAt === 'string' ? payload.submittedAt.trim() : '';
+  const submittedAt =
+    suppliedSubmittedAt.length > 0 ? suppliedSubmittedAt : new Date().toISOString();
 
-  const suppliedBusinessType = typeof payload.businessType === 'string' ? payload.businessType.trim() : '';
-  const businessType = suppliedBusinessType.length > 0 ? normalizeBusinessType(suppliedBusinessType) : undefined;
+  const suppliedBusinessType =
+    typeof payload.businessType === 'string' ? payload.businessType.trim() : '';
+  const businessType =
+    suppliedBusinessType.length > 0 ? normalizeBusinessType(suppliedBusinessType) : undefined;
   const orderSource = businessType ? getOrderSourceLabel(businessType) : undefined;
 
   const cleaned: Record<string, unknown> = { ...payload };
@@ -61,25 +57,6 @@ function buildZapierRecord(eventType: string, payload: Record<string, unknown>) 
   };
 }
 
-function parseWebhookUrlList(value: string | undefined) {
-  if (!value) return [];
-
-  return value
-    .split(/[,\n]/g)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
-function getWebhookUrls() {
-  const urlsFromList = parseWebhookUrlList(process.env.ZAPIER_WEBHOOK_URLS);
-  if (urlsFromList.length > 0) {
-    return urlsFromList;
-  }
-
-  const single = process.env.ZAPIER_WEBHOOK_URL?.trim();
-  return single ? [single] : [];
-}
-
 export async function sendZapierWebhook(
   eventType: string,
   payload: Record<string, unknown>,
@@ -98,11 +75,7 @@ export async function sendZapierWebhook(
 
   const invalidUrls = webhookUrls.filter((url) => !isValidZapierWebhookUrl(url));
   if (invalidUrls.length > 0) {
-    console.error(
-      `[ZAPIER] Invalid Zapier webhook URL(s) configured: ${invalidUrls.join(
-        ', ',
-      )}. Event '${eventType}' was not sent.`,
-    );
+    console.error('[ZAPIER] Invalid webhook configuration.');
     return false;
   }
 
@@ -116,6 +89,7 @@ export async function sendZapierWebhook(
       webhookUrls.map(async (webhookUrl) => {
         const response = await fetch(webhookUrl, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
           },
@@ -123,7 +97,7 @@ export async function sendZapierWebhook(
           body,
         });
 
-        return { webhookUrl, response };
+        return response;
       }),
     );
 
@@ -132,33 +106,22 @@ export async function sendZapierWebhook(
     for (const result of results) {
       if (result.status === 'rejected') {
         allOk = false;
-        console.error(`[ZAPIER] Failed sending webhook for event '${eventType}':`, result.reason);
+        console.error(`[ZAPIER] Failed sending webhook for event '${eventType}'.`);
         continue;
       }
 
-      const { webhookUrl, response } = result.value;
+      const response = result.value;
       if (response.ok) {
         continue;
       }
 
       allOk = false;
-      let responseText = '';
-      try {
-        responseText = (await response.text()).slice(0, 300);
-      } catch {
-        responseText = '';
-      }
-
-      console.error(
-        `[ZAPIER] Webhook for '${eventType}' (${webhookUrl}) returned ${response.status}${
-          responseText ? `: ${responseText}` : ''
-        }`,
-      );
+      console.error(`[ZAPIER] Webhook for '${eventType}' returned ${response.status}.`);
     }
 
     return allOk;
-  } catch (error) {
-    console.error(`[ZAPIER] Failed to send webhook for event '${eventType}':`, error);
+  } catch {
+    console.error(`[ZAPIER] Failed to send webhook for event '${eventType}'.`);
     return false;
   } finally {
     clearTimeout(timeout);

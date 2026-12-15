@@ -8,6 +8,8 @@ This app exposes a production intake endpoint for Zapier-based automation:
 - Client submit helper: `lib/automation/form-handler.ts`
 
 Set `ZAPIER_WEBHOOK_URL` to the Zapier Catch Hook URL in every environment that accepts real form submissions.
+Both senders require direct HTTPS Catch Hook URLs on hooks.zapier.com with account and hook identifiers. An invalid entry blocks the entire list before delivery. Exact duplicates are sent once per attempt. Redirects are refused. Never paste endpoints into error reports. Check destination history before replaying a partial failure because a successful destination may already have processed the event.
+
 To send one submission to multiple Zaps, set `ZAPIER_WEBHOOK_URLS` to a comma-separated list of Catch Hook URLs (this takes precedence over `ZAPIER_WEBHOOK_URL`).
 Optional OTW Slack alerts can be enabled with `SLACK_OTW_REQUESTS_WEBHOOK_URL` for delivery requests and `SLACK_OTW_INTAKE_WEBHOOK_URL` for automation intake submissions.
 

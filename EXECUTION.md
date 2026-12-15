@@ -58,3 +58,12 @@ Prior head ac6fb4f passed GitHub CI 49667582060, audit 49667582116 and profit ch
 Local verification on isolated PostgreSQL 14.17 and simulated Stripe and notifications passed 143 unit and 42 integration tests including 13 delivery payment cases. Typecheck and production build passed with migrations skipped during build. Lint returned 0 errors and 53 warnings. The first unit run caught a discount reported in both Stripe totals and metadata. Matching discounts now count once. No live settlement, card refunds, browser journeys or staging verified.
 
 M1 remains open. Check branch CI, review notification retries and log privacy, stale subscription events, historical provider references, dependency findings and quote integrity. Verify actual Stripe test mode before release. No activation or production changes.
+
+### M1 notification privacy acceptance
+Both senders must reject invalid or off-provider destinations before sending, refuse redirects, deduplicate configured targets and keep endpoint credentials, provider responses and network exception details out of logs. Preserve valid event envelopes and retry behavior. Test only with mocked fetch.
+
+GitHub e84a80a passed CI 49669457872, repository audit 49669457838 and profit checks 49669457887. Both Zapier senders now use the documented direct Catch Hook format. Custom relays and redirects are rejected. Check configured destination compatibility without printing values before deployment. Twelve mocked transport cases passed. No external delivery performed. Public intake still uses a new ID on each submission and one aggregate delivery result. Partial fan-out recovery, consent checks, request size enforcement on streamed bodies and redacting raw Slack and email exceptions remain open.
+
+Running units with the build environment exposed an ambient localhost origin in the HERE fixture (154/155). Isolated all four deployment inputs and added a multi-origin ordering case. The same environment passed 156/156 across 41 files. Typecheck and scoped lint passed. Full lint had 53 warnings, zero errors.
+
+Production build passed with isolated configuration and migrations disabled after the transport changes. Verify branch workflows on resume.
