@@ -48,6 +48,9 @@ function resolveRequestOrigin(req: Request): string | null {
 }
 
 export async function POST(req: Request) {
+  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true') {
+    return NextResponse.json({ error: 'Service activation pending. No payment or operational booking is available.' }, { status: 503 });
+  }
   try {
     const sessionData = await getNeonSession();
     const neonAuthUserId = extractNeonAuthUserId(sessionData);
