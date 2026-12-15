@@ -131,6 +131,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Request details exceed allowed limits.' }, { status: 400 });
       }
       const serviceTypes = { FOOD: 'FOOD_DELIVERY', STORE: 'STORE_PICKUP', FRAGILE: 'FRAGILE_ITEM', CONCIERGE: 'PERSONAL_ERRAND' } as const;
+      const leadServiceType = serviceTypes[data.serviceType];
       const points = [{lat:data.pickupLat,lng:data.pickupLng}, ...(data.intermediateStops ?? []), {lat:data.dropoffLat,lng:data.dropoffLng}];
       if (!points.every(p => typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat)<=90 && Math.abs(p.lng)<=180)) {
         return NextResponse.json({error:'Valid route coordinates required'}, {status:400});
@@ -159,7 +160,7 @@ export async function POST(req: Request) {
           email: user.email,
           phone: user.customerProfile?.phone || undefined,
           interestType: data.customerType === 'BUSINESS' ? 'BUSINESS_ACCOUNT' : 'SERVICE_REQUEST',
-          serviceType: serviceTypes[data.serviceType],
+          serviceType: leadServiceType,
           sourcePage: '/order',
           message: data.notes || undefined,
           metadata: {
