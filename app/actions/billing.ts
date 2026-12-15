@@ -1,10 +1,10 @@
 'use server';
 
 import {
-  extractNeonAuthEmail,
   extractNeonAuthUserId,
   getNeonSession,
 } from '@/lib/auth/server';
+import { resolveSessionUser } from '@/lib/auth/session-user';
 import { getPrisma } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
 import { redirect } from 'next/navigation';
@@ -60,33 +60,12 @@ export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' |
 
   const prisma = getPrisma();
   
-  // 1. Get user from DB
-  let user = await prisma.user.findUnique({
-    where: { neonAuthId: userId },
-    include: { membership: true },
-  });
-
-  if (!user) {
-    // Sync user from Neon Session
-    const neonUser =
-      ((neonSession as { user?: { name?: string } } | null)?.user ?? {});
-    const email = extractNeonAuthEmail(neonSession);
-    
-    if (!email) throw new Error('No email found in session');
-
-    user = await prisma.user.create({
-      data: {
-        neonAuthId: userId,
-        email,
-        name: neonUser.name || email,
-        role: 'CUSTOMER',
-      },
-      include: { membership: true },
-    });
-  }
+  const user = await resolveSessionUser(neonSession);
+  if (!user) throw new Error('Account verification required');
+  const membership = await prisma.membershipSubscription.findUnique({ where: { userId: user.id } });
 
   // 2. Get or create Stripe Customer
-  let stripeCustomerId = user.membership?.stripeCustomerId;
+  let stripeCustomerId = membership?.stripeCustomerId;
 
   if (!stripeCustomerId) {
     const stripe = getStripe();
@@ -101,9 +80,9 @@ export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' |
     stripeCustomerId = customer.id;
 
     // Save customer ID immediately to prevent duplicates
-    if (user.membership) {
+    if (membership) {
         await prisma.membershipSubscription.update({
-            where: { id: user.membership.id },
+            where: { id: membership.id },
             data: { stripeCustomerId },
         });
     } else {

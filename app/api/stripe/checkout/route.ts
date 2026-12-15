@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { resolveSessionUser } from '@/lib/auth/session-user';
 import { getPrisma } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
-import { extractNeonAuthEmail, extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
+import { extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
 
 export const runtime = 'nodejs';
 
@@ -76,9 +77,6 @@ export async function POST(req: Request) {
 
     const { planId, priceId, plan } = parsed.data;
     const prisma = getPrisma();
-    const email = extractNeonAuthEmail(sessionData);
-    const sessionUser = ((sessionData as { user?: { name?: string } } | null)?.user ?? {});
-
     const planRecordById = planId
       ? await prisma.membershipPlan.findUnique({
           where: { id: planId },
@@ -155,51 +153,12 @@ export async function POST(req: Request) {
       );
     }
 
-    let dbUser = await prisma.user.findUnique({
-      where: { neonAuthId: neonAuthUserId },
-      include: { membership: true },
-    });
-
+    const dbUser = await resolveSessionUser(sessionData);
     if (!dbUser) {
-      if (!email) {
-        return NextResponse.json({ error: 'Missing user email' }, { status: 400 });
-      }
-
-      const existingUser = await prisma.user.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' } },
-        include: { membership: true },
-      });
-
-      if (existingUser) {
-        dbUser = await prisma.user.update({
-          where: { id: existingUser.id },
-          data: {
-            neonAuthId: neonAuthUserId,
-            email,
-            ...(sessionUser.name ? { name: sessionUser.name } : {}),
-          },
-          include: { membership: true },
-        });
-      } else {
-        const createdUser = await prisma.user.create({
-          data: {
-            neonAuthId: neonAuthUserId,
-            email,
-            name: sessionUser.name || email.split('@')[0] || 'User',
-            role: 'CUSTOMER',
-          },
-          include: { membership: true },
-        });
-        dbUser = createdUser;
-        prisma.customerProfile.create({ data: { userId: createdUser.id } }).catch(console.error);
-      }
+      return NextResponse.json({ error: 'Account verification required' }, { status: 403 });
     }
-
-    if (!dbUser) {
-      return NextResponse.json({ error: 'User not found in DB' }, { status: 404 });
-    }
-
-    let stripeCustomerId = dbUser.membership?.stripeCustomerId;
+    const membership = await prisma.membershipSubscription.findUnique({ where: { userId: dbUser.id } });
+    let stripeCustomerId = membership?.stripeCustomerId;
 
     if (!stripeCustomerId) {
       if (!dbUser.email) {
