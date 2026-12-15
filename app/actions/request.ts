@@ -140,6 +140,7 @@ const computeMilesFromHere = async (
 
 
 export async function createRequestAction(formData: FormData) {
+  if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') throw new Error('Operational booking unavailable. Use the service request form.');
   const pickup = String(formData.get('pickup') ?? '');
   const dropoff = String(formData.get('dropoff') ?? '');
   const st = String(formData.get('serviceType') ?? 'FOOD').toUpperCase();
