@@ -2,26 +2,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { resolveSessionUser } from '@/lib/auth/session-user';
 import { getPrisma } from '@/lib/db';
+import { billingOrigin, resolveCheckoutPlan } from '@/lib/membership-checkout';
 import { getStripe } from '@/lib/stripe';
 import { extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
 
 export const runtime = 'nodejs';
-
-const PLAN_PRICE_IDS = {
-  basic: process.env.STRIPE_PRICE_BASIC,
-  plus: process.env.STRIPE_PRICE_PLUS,
-  pro: process.env.STRIPE_PRICE_PRO,
-  elite: process.env.STRIPE_PRICE_ELITE,
-  black: process.env.STRIPE_PRICE_BLACK,
-};
-
-const PLAN_NAME_BY_CODE = {
-  basic: 'OTW BASIC',
-  plus: 'OTW PLUS',
-  pro: 'OTW PRO',
-  elite: 'OTW ELITE',
-  black: 'OTW BLACK',
-} as const;
 
 const checkoutSchema = z
   .object({
@@ -34,18 +19,6 @@ const checkoutSchema = z
 function isStripeInvalidRequestError(error: unknown): boolean {
   const maybeStripeError = error as { type?: string } | undefined;
   return maybeStripeError?.type === 'StripeInvalidRequestError';
-}
-
-function resolveRequestOrigin(req: Request): string | null {
-  const origin = req.headers.get('origin');
-  if (origin) return origin;
-
-  const forwardedHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
-  if (!forwardedHost) return null;
-
-  const forwardedProto = req.headers.get('x-forwarded-proto');
-  const proto = forwardedProto === 'http' ? 'http' : 'https';
-  return `${proto}://${forwardedHost}`;
 }
 
 export async function POST(req: Request) {
@@ -75,88 +48,21 @@ export async function POST(req: Request) {
       );
     }
 
-    const { planId, priceId, plan } = parsed.data;
     const prisma = getPrisma();
-    const planRecordById = planId
-      ? await prisma.membershipPlan.findUnique({
-          where: { id: planId },
-        })
-      : null;
-    const planRecordByCode = plan
-      ? await prisma.membershipPlan.findFirst({
-          where: { name: { equals: PLAN_NAME_BY_CODE[plan], mode: 'insensitive' } },
-        })
-      : null;
-
-    let resolvedPlanId: string | undefined = planRecordById?.id ?? planRecordByCode?.id ?? undefined;
-
-    const candidatePriceIds = new Set<string>();
-    const addCandidatePriceId = (value?: string | null) => {
-      if (!value) return;
-      const trimmed = value.trim();
-      if (!trimmed) return;
-      candidatePriceIds.add(trimmed);
-    };
-
-    addCandidatePriceId(priceId);
-    addCandidatePriceId(planRecordById?.stripePriceId);
-    addCandidatePriceId(planRecordByCode?.stripePriceId);
-    if (plan) {
-      addCandidatePriceId(PLAN_PRICE_IDS[plan as keyof typeof PLAN_PRICE_IDS]);
-    }
-
-    if (!resolvedPlanId && priceId) {
-      const planRecord = await prisma.membershipPlan.findFirst({
-        where: { stripePriceId: priceId },
-      });
-      resolvedPlanId = planRecord?.id ?? undefined;
-    }
-
-    if (candidatePriceIds.size === 0) {
-      return NextResponse.json(
-        {
-          error: 'Checkout is not configured for this plan',
-          code: 'CHECKOUT_PRICE_NOT_CONFIGURED',
-        },
-        { status: 400 }
-      );
-    }
-
-    const stripe = getStripe();
-
-    let resolvedPriceId: string | undefined;
-    for (const candidatePriceId of candidatePriceIds) {
-      try {
-        const candidatePrice = await stripe.prices.retrieve(candidatePriceId);
-        if (!candidatePrice.active) continue;
-        if (candidatePrice.type !== 'recurring' || !candidatePrice.recurring) continue;
-        resolvedPriceId = candidatePrice.id;
-        break;
-      } catch (error) {
-        if (isStripeInvalidRequestError(error)) continue;
-        throw error;
-      }
-    }
-
-    if (!resolvedPriceId) {
-      console.error('[STRIPE_CHECKOUT_PRICE_LOOKUP_FAILED]', {
-        plan,
-        planId,
-        candidatePriceIds: Array.from(candidatePriceIds),
-      });
-      return NextResponse.json(
-        {
-          error: 'Plan checkout is temporarily unavailable. Please contact support.',
-          code: 'CHECKOUT_PRICE_INVALID',
-        },
-        { status: 400 }
-      );
-    }
-
     const dbUser = await resolveSessionUser(sessionData);
     if (!dbUser) {
       return NextResponse.json({ error: 'Account verification required' }, { status: 403 });
     }
+    const selection = await resolveCheckoutPlan(parsed.data);
+    if (!selection) {
+      return NextResponse.json(
+        { error: 'Plan or price unavailable. Refresh pricing before checkout.', code: 'CHECKOUT_PRICE_INVALID' },
+        { status: 400 },
+      );
+    }
+    const { id: resolvedPlanId, code: plan, name: planName, priceId: resolvedPriceId } = selection;
+    const appUrl = billingOrigin();
+    const stripe = getStripe();
     const membership = await prisma.membershipSubscription.findUnique({ where: { userId: dbUser.id } });
     let stripeCustomerId = membership?.stripeCustomerId;
 
@@ -173,27 +79,13 @@ export async function POST(req: Request) {
       });
       stripeCustomerId = customer.id;
       
-      // Update user with stripe customer id
-      // We upsert membership to ensure it exists
+      // Only the payment webhook may grant or change the selected plan.
       await prisma.membershipSubscription.upsert({
         where: { userId: dbUser.id },
-        update: {
-          stripeCustomerId,
-          ...(resolvedPlanId ? { planId: resolvedPlanId } : {}),
-          ...(resolvedPriceId ? { stripePriceId: resolvedPriceId } : {}),
-        },
-        create: {
-            userId: dbUser.id,
-            stripeCustomerId,
-            ...(resolvedPlanId ? { planId: resolvedPlanId } : {}),
-            ...(resolvedPriceId ? { stripePriceId: resolvedPriceId } : {}),
-            status: 'INACTIVE', // Will be active after webhook
-        }
+        update: { stripeCustomerId },
+        create: { userId: dbUser.id, stripeCustomerId, status: 'INACTIVE' },
       });
     }
-
-    const requestOrigin = resolveRequestOrigin(req);
-    const appUrl = requestOrigin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     let checkoutSession;
     try {
@@ -214,16 +106,16 @@ export async function POST(req: Request) {
           neonAuthUserId,
           userId: dbUser.id,
           planId: resolvedPlanId ?? '',
-          planCode: plan ?? '',
-          planName: plan ? PLAN_NAME_BY_CODE[plan] : '',
+          planCode: plan,
+          planName,
           priceId: resolvedPriceId,
         },
         subscription_data: {
           metadata: {
             userId: dbUser.id,
             neonAuthUserId,
-            planCode: plan ?? '',
-            planName: plan ? PLAN_NAME_BY_CODE[plan] : '',
+            planCode: plan,
+            planName,
           },
         },
         success_url: `${appUrl}/membership/manage?success=1&session_id={CHECKOUT_SESSION_ID}`,

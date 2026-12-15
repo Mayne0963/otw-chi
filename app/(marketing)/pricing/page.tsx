@@ -1,3 +1,4 @@
+import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import Link from 'next/link';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
 import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
@@ -5,7 +6,6 @@ import OtwCard from '@/components/ui/otw/OtwCard';
 import { Check } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
-import { getConsumerPlanDisplayPerks } from '@/lib/membership-perks';
 import OtwLeadCaptureCard from '@/components/analytics/OtwLeadCaptureCard';
 import type { Metadata } from 'next';
 
@@ -29,13 +29,7 @@ export default async function PricingPage() {
     : null;
   const stripeReady =
     Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-  const consumerPriceIds = {
-    basic: process.env.STRIPE_PRICE_BASIC,
-    plus: process.env.STRIPE_PRICE_PLUS,
-    pro: process.env.STRIPE_PRICE_PRO,
-    elite: process.env.STRIPE_PRICE_ELITE,
-    black: process.env.STRIPE_PRICE_BLACK,
-  } as const;
+  const consumerPriceIds = consumerPriceIdsFromEnv();
 
   const planNames = [
     'OTW BASIC',
@@ -52,39 +46,6 @@ export default async function PricingPage() {
     where: { name: { in: planNames } },
   });
   const planMap = new Map(planRecords.map((plan) => [plan.name, plan]));
-
-  const consumerPlans = [
-    {
-      name: 'OTW BASIC',
-      code: 'basic' as const,
-      price: '$99 / month',
-      features: getConsumerPlanDisplayPerks('OTW BASIC'),
-    },
-    {
-      name: 'OTW PLUS',
-      code: 'plus' as const,
-      price: '$169 / month',
-      features: getConsumerPlanDisplayPerks('OTW PLUS'),
-    },
-    {
-      name: 'OTW PRO',
-      code: 'pro' as const,
-      price: '$269 / month',
-      features: getConsumerPlanDisplayPerks('OTW PRO'),
-    },
-    {
-      name: 'OTW ELITE',
-      code: 'elite' as const,
-      price: '$429 / month',
-      features: getConsumerPlanDisplayPerks('OTW ELITE'),
-    },
-    {
-      name: 'OTW BLACK',
-      code: 'black' as const,
-      price: '$699 / month',
-      features: getConsumerPlanDisplayPerks('OTW BLACK'),
-    },
-  ];
 
   const businessPlans = [
     {

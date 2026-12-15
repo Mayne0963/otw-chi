@@ -15,12 +15,12 @@ const db = new PrismaClient({
     ? { host: '127.0.0.1', port: 5432, database: 'otw_ci', user: 'postgres', password: 'test_only' }
     : { host: '/tmp/otw-v2-db', port: 55482, database: 'otw_ci', user: process.env.USER }),
 });
-const { session, create } = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn() }));
+const { session, create, retrieve } = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn(), retrieve: vi.fn() }));
 vi.mock('@/lib/db', () => ({ getPrisma: () => db }));
 vi.mock('@neondatabase/auth/next/server', () => ({ createNeonAuth: () => ({ getSession: session }) }));
 vi.mock('@/lib/stripe', () => ({
   getStripe: () => ({
-    prices: { retrieve: async () => ({ id: 'price_fixture', active: true, type: 'recurring', recurring: {} }) },
+    prices: { retrieve },
     customers: { create },
     checkout: { sessions: { create } },
   }),
@@ -92,5 +92,78 @@ describe('session binding on migrated PostgreSQL', () => {
     expect(response.status).toBe(403);
     await expect(createCheckoutSession('BASIC')).rejects.toThrow('Account verification required');
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('membership checkout integrity', () => {
+  const price = {
+    id: 'price_basic_fixture', active: true, type: 'recurring', currency: 'usd',
+    billing_scheme: 'per_unit', unit_amount: 9900,
+    recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' },
+  };
+  const checkout = (input: object) => POST(new Request('http://localhost/api/stripe/checkout', {
+    method: 'POST', headers: { origin: 'https://untrusted.invalid' }, body: JSON.stringify(input),
+  }));
+  const setup = () => {
+    vi.stubEnv('OTW_MEMBERSHIP_SALES_ACTIVE', 'true');
+    vi.stubEnv('STRIPE_PRICE_BASIC', price.id);
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://otw.example.invalid');
+    const data = login(address());
+    session.mockResolvedValue({ data });
+    return data;
+  };
+
+  it('does not start inactive sales', async () => {
+    vi.stubEnv('OTW_MEMBERSHIP_SALES_ACTIVE', 'false');
+    expect((await checkout({ plan: 'basic' })).status).toBe(503);
+    await expect(createCheckoutSession('BASIC')).rejects.toThrow('not active');
+    expect(session).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { plan: 'basic', priceId: 'price_other' },
+    { plan: 'black', priceId: price.id },
+    { plan: 'basic', planId: 'missing' },
+    { priceId: 'price_unknown' },
+    {},
+  ])('rejects inconsistent selection %j before provider access', async input => {
+    setup();
+    expect((await checkout(input)).status).toBe(400);
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { active: false }, { unit_amount: 10 }, { currency: 'cad' },
+    { recurring: { ...price.recurring, interval: 'year' } },
+    { recurring: { ...price.recurring, interval_count: 2 } },
+    { recurring: { ...price.recurring, usage_type: 'metered' } },
+  ])('rejects incorrect provider terms %j in both entry points', async mismatch => {
+    setup();
+    retrieve.mockResolvedValue({ ...price, ...mismatch });
+    expect((await checkout({ plan: 'basic' })).status).toBe(400);
+    await expect(createCheckoutSession('BASIC')).rejects.toThrow('Plan or price unavailable');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('uses the selected price and trusted origin without changing paid benefits', async () => {
+    const data = setup();
+    const user = await resolveSessionUser(data);
+    const plan = await db.membershipPlan.upsert({
+      where: { name: 'OTW PLUS' }, create: { name: 'OTW PLUS' }, update: {},
+    });
+    await db.membershipSubscription.create({
+      data: { userId: user!.id, planId: plan.id, stripePriceId: 'price_plus_fixture', status: 'ACTIVE' },
+    });
+    retrieve.mockResolvedValue(price);
+    create.mockResolvedValueOnce({ id: 'cus_test' }).mockResolvedValueOnce({ url: 'https://checkout.invalid' });
+    expect((await checkout({ plan: 'basic', priceId: price.id })).status).toBe(200);
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({
+      customer: 'cus_test', line_items: [{ price: price.id, quantity: 1 }],
+      success_url: expect.stringMatching(/^https:\/\/otw\.example\.invalid\//),
+    }));
+    expect(await db.membershipSubscription.findUnique({ where: { userId: user!.id } }))
+      .toMatchObject({ planId: plan.id, stripePriceId: 'price_plus_fixture', status: 'ACTIVE' });
   });
 });

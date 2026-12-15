@@ -28,3 +28,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Admin database status authorization | Tested | Seven mocked route cases in lib/admin-migrate.test.ts. Read-only page needs browser verification |
 | Admin receipt export and summary endpoints | Missing | Both routes explicitly return 404 |
 | Native account binding and verified partner claims | Tested | tests/identity.integration.ts on isolated PostgreSQL with simulated sessions. Live provider behavior unverified |
+| Consumer plan selection and price validation | Tested | 13 checkout cases against migrated PostgreSQL with simulated Stripe. Sandbox settlement pending |

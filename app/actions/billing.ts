@@ -6,24 +6,12 @@ import {
 } from '@/lib/auth/server';
 import { resolveSessionUser } from '@/lib/auth/session-user';
 import { getPrisma } from '@/lib/db';
+import { billingOrigin, resolveCheckoutPlan } from '@/lib/membership-checkout';
 import { getStripe } from '@/lib/stripe';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 
 const DEFAULT_PORTAL_RETURN_PATH = '/membership/manage';
-
-async function resolveAppUrlFromRequestHeaders(): Promise<string> {
-  const headerList = await headers();
-  const origin = headerList.get('origin');
-  if (origin) return origin;
-
-  const forwardedHost = headerList.get('x-forwarded-host') ?? headerList.get('host');
-  if (!forwardedHost) return process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-
-  const forwardedProto = headerList.get('x-forwarded-proto');
-  const proto = forwardedProto === 'http' ? 'http' : 'https';
-  return `${proto}://${forwardedHost}`;
-}
 
 async function resolveSafeReturnPathFromRequestHeaders(
   fallback: string = DEFAULT_PORTAL_RETURN_PATH
@@ -32,7 +20,7 @@ async function resolveSafeReturnPathFromRequestHeaders(
   const referer = headerList.get('referer');
   if (!referer) return fallback;
 
-  const appUrl = await resolveAppUrlFromRequestHeaders();
+  const appUrl = billingOrigin();
 
   try {
     const appOrigin = new URL(appUrl).origin;
@@ -62,9 +50,13 @@ export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' |
   
   const user = await resolveSessionUser(neonSession);
   if (!user) throw new Error('Account verification required');
+  const selection = await resolveCheckoutPlan({ plan: planCode.toLowerCase() });
+  if (!selection) throw new Error('Plan or price unavailable');
+  const { priceId } = selection;
+  const appUrl = billingOrigin();
   const membership = await prisma.membershipSubscription.findUnique({ where: { userId: user.id } });
 
-  // 2. Get or create Stripe Customer
+  // Get or create Stripe Customer
   let stripeCustomerId = membership?.stripeCustomerId;
 
   if (!stripeCustomerId) {
@@ -90,33 +82,7 @@ export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' |
     }
   }
 
-  // 3. Select Price ID
-  let priceId = '';
-  switch (planCode) {
-    case 'BASIC':
-      priceId = process.env.STRIPE_PRICE_BASIC!;
-      break;
-    case 'PLUS':
-      priceId = process.env.STRIPE_PRICE_PLUS!;
-      break;
-    case 'PRO':
-      priceId = process.env.STRIPE_PRICE_PRO!;
-      break;
-    case 'ELITE':
-      priceId = process.env.STRIPE_PRICE_ELITE!;
-      break;
-    case 'BLACK':
-      priceId = process.env.STRIPE_PRICE_BLACK!;
-      break;
-  }
-
-  if (!priceId) {
-    throw new Error(`Price ID not found for plan: ${planCode}`);
-  }
-
-  const appUrl = await resolveAppUrlFromRequestHeaders();
-
-  // 4. Create Checkout Session
+  // Create Checkout Session
   const stripe = getStripe();
   const session = await stripe.checkout.sessions.create({
     customer: stripeCustomerId,
@@ -203,7 +169,7 @@ export async function createCustomerPortal() {
     });
   }
 
-  const appUrl = await resolveAppUrlFromRequestHeaders();
+  const appUrl = billingOrigin();
 
   const session = await stripe.billingPortal.sessions.create({
     customer: stripeCustomerId,
