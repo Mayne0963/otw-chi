@@ -219,7 +219,7 @@ export async function submitDeliveryRequest(
     ? new Date(scheduledFor.getTime() - DEFAULT_DISPATCH_LEAD_MINUTES * 60 * 1000)
     : null;
 
-  const booking = prisma.$transaction(
+  const book = () => prisma.$transaction(
     async (tx) => {
       if (input.idempotencyKey) {
         const existing = await tx.deliveryRequest.findUnique({
@@ -562,15 +562,27 @@ export async function submitDeliveryRequest(
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
 
-  const txResult = await booking.catch(async (error) => {
-    // A concurrent submission may win the unique key or serializable write.
-    if (!input.idempotencyKey || !['P2002', 'P2034'].includes(error?.code)) throw error;
-    const existing = await prisma.deliveryRequest.findUnique({
-      where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
-    });
-    if (!existing) throw error;
-    return checkBooking(existing, input.fingerprint);
-  });
+  const bookWithRetries = async () => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await book();
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
+        if (error.code !== 'P2034' && error.code !== 'P2002') throw error;
+
+        const existing = await prisma.deliveryRequest.findUnique({
+          where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+        });
+        if (existing) return checkBooking(existing, input.fingerprint);
+
+        // Serializable contention can roll back every concurrent attempt before any row exists.
+        if (error.code !== 'P2034' || attempt === 4) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+      }
+    }
+  };
+
+  const txResult = await bookWithRetries();
 
   let overagePaymentIntentId = txResult.request.overagePaymentIntentId;
   let overageClientSecret: string | null = null;
