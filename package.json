@@ -84,7 +84,8 @@
       "browserslist@4.28.1": "4.28.7",
       "nanoid@5.1.6": "5.1.16",
       "fast-xml-parser@5.3.6": "5.5.6",
-      "defu@6.1.4": "6.1.5"
+      "defu@6.1.4": "6.1.5",
+      "@daveyplate/better-auth-ui@3.4.0>better-call": "1.4.6"
     },
     "onlyBuiltDependencies": [
       "@prisma/engines",

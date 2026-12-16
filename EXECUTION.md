@@ -91,3 +91,13 @@ Reproduced the 11 reported npm findings from a copied untracked package-lock. Be
 Clean frozen install in an empty directory with lifecycle scripts and Prisma 7.10.1 client generation passed. Isolated PostgreSQL 14.17 migrated all 41 migrations, verified repeat deploy and zero schema difference. 162 unit and 53 PostgreSQL integration tests passed, including booking, identity, payments and mocked communications. Typecheck passed and lint returned 0 errors and 53 warnings. Hosted auth lifecycle, Vercel project settings, actual sandbox provider delivery and staging remain open. No deployment or production database action.
 
 Production build completed with Prisma 7.10.1 and loopback compile fixtures. The build no longer invokes migration tooling.
+
+### Priority Zero session boundary acceptance
+
+The 8041b32 Vercel preview reached READY. Build logs verified Node 22 and Corepack pnpm 10.30.2. The connected OTW project's visible Neon branches are initialized with parent data. Do not treat any of them as an isolated synthetic Auth test environment.
+
+Verify the actual installed SDK through the application session route using an intercepted upstream, retaining anonymous and restore semantics. Require expired sessions to return null and strip upstream tokens and private fields. Limit the current-user response to the fields the UI needs, with no caching. Confirm supported module APIs before adjusting an upstream auth peer.
+
+Scoped Daveyplate UI to Better Call 1.4.6 and removed the nested API Key peer conflict. Neon Auth UI's 0.6.0-beta peer against Auth 0.7.0-beta remains. Both dependency audits still report zero critical and high. The actual Neon SDK was inlined in the integration harness so Next's extensionless headers import resolves with fixture request context. Ten integration cases passed for session restore and expiry, field allowlists, database role, and proxy routing of registration, login, logout and both password recovery operations. Test provider responses and mail were simulated. Full verification passed 162 units and 63 integration cases, typecheck, lint with 53 warnings and no errors, and isolated build.
+
+Vercel preview for 8041b32 reached READY. Verified Vercel uses Node 22 and pnpm 10.30.2. The branch has no dedicated Auth or database variables and inherits values also assigned to Production. No account, payment, dispatch, or messaging operations were attempted there. Isolated hosted provider bindings and lifecycle tests remain open. Priority Zero and M1 stay open.
