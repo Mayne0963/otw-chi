@@ -19,9 +19,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm exec prisma generate
+      - run: pnpm prisma:generate
       - run: pnpm exec vitest run lib/otw-profit-engine.test.ts lib/otw-profit-routing.test.ts lib/otw-revenue-engine.test.ts lib/otw-sales-messages.test.ts
       - run: pnpm typecheck

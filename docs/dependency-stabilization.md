@@ -1,0 +1,33 @@
+# Priority Zero dependency stabilization
+
+## Reproduced evidence
+
+Compared the iMac main checkout and the attached development branch at 6f3ced7. Main had three staged marketing files and an unpublished commit. The development checkout had an untracked npm v3 lock with Prisma 7.10.1, Better Auth 1.7.6 and Zod 4.1.13 at the root. The committed pnpm graph had Prisma 7.4.1 and Better Auth 1.7.30 through overrides. No tracked dependency edits were present before this change.
+
+| Audit graph | Critical | High | Moderate | Low |
+| --- | ---: | ---: | ---: | ---: |
+| Copied npm lock | 1 | 6 | 3 | 1 |
+| pnpm baseline, full | 0 | 72 | 102 | 10 |
+| pnpm baseline, production | 0 | 57 | 94 | 10 |
+| Remediated pnpm, full | 0 | 0 | 18 | 3 |
+| Remediated pnpm, production | 0 | 0 | 12 | 3 |
+
+The tools count differently. npm groups affected packages including meta-vulnerabilities. pnpm reports advisories and their dependency paths. Production graph membership does not establish application reachability. See the dependency-security workflow artifacts for complete JSON paths, including low and moderate findings.
+
+The npm copy reproduced the reported severity counts. Better Auth 1.7.6 introduced the critical entry for an OAuth-state authentication bypass reported in [GHSA-965c-763c-88jm](https://github.com/advisories/GHSA-965c-763c-88jm). This is separate from the Drizzle rate-limiting advisory [GHSA-44jh-23m7-hpcf](https://github.com/advisories/GHSA-44jh-23m7-hpcf). The local Neon client packages and Neon's hosted Auth service are separate deployment surfaces. The local audit does not establish the hosted service's version or configuration.
+
+The copied npm lock and manifest reproduced the proposed `undefined@undefined` fix without force. npm represents the fix as `{"isSemVerMajor":true}` without a name or version for Zod and Neon Auth. Direct and nested Zod are affected. The nested Auth and Auth UI pins create a circular meta-vulnerability in the npm audit. The unsafe recommendation is removed from the supported installation path by enforcing pnpm and updating the actual resolutions. The npm force command was never executed, so its original terminal exit was not independently reproduced.
+
+## Changes and compatibility
+
+- Kept Neon Auth 0.7.0-beta, the managed account store and OTW's existing auth APIs. Kept the Better Auth 1.7.30 family and updated Zod 4.1.13 and Neon-pinned 4.5.4 to 4.6.6 for [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
+- Upgraded the Prisma CLI, client, and Neon and PostgreSQL adapters together to 7.10.1. Registry metadata lists support for Node 22.12 and later in the 22 series. Prisma Config 7.10.1 pins Effect 3.20.0. The scoped override to Effect 3.22.1 fixes [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw). A 41-migration clean replay, repeat deploy and empty schema diff verified the combination on isolated PostgreSQL 14.17.
+- Removed unused Resend SDK, Veryfi SDK and React Router DOM declarations after source reference checks. The current Resend transport uses the REST API directly. The npm Resend to Svix to uuid path is absent from pnpm. [GHSA-w5hq-g745-h8pq](https://github.com/advisories/GHSA-w5hq-g745-h8pq) remains moderate under Daveyplate UI to InstantDB. Verify reachability before changing that upstream subtree.
+- Applied narrowly versioned overrides for vulnerable XML, glob, YAML and other transitive tooling. Kept the ESLint major and rules. The registry still labels React Email Components 1.0.12 and lodash 4.18.0 deprecated. React Email is upstream of the auth UI. Lodash 4.18.0 resolves the high advisory. Review supported vendor replacements separately.
+- Two declared peers remain. Neon Auth 0.7.0-beta declares Auth UI 0.4.0-beta as a dependency, while that UI declares Auth 0.6.0-beta as its peer. Daveyplate UI 3.4.0 supplies Better Call 2.0.2, while its nested Better Auth API Key 1.7.30 expects ~1.4.5. The app does not import the API Key or Daveyplate packages directly. Avoid aliasing a major or downgrading the managed SDK without provider journey evidence. Verify registration, login, logout, recovery and expiration on a nonproduction Neon Auth tenant. Existing integration cases cover session and role boundaries with mocks.
+
+## Installation and rollout
+
+Use Node 22 and Corepack pnpm 10.30.2. The pnpm lock is the sole committed lock. Frozen installation and Prisma generation are repeatable from an empty directory without database credentials. Vercel commands explicitly use Corepack. Confirm actual Vercel project overrides and build logs during staging. See [Vercel package managers](https://vercel.com/docs/package-managers).
+
+The build no longer runs database migrations. Apply the release's migrations explicitly against an authorized database with `pnpm prisma:deploy` before deployment. Review pending changes on an isolated database first. Dependent milestones remain on hold while Priority Zero verification is open.

@@ -32,3 +32,10 @@ openssl
 *-test-report.*
 otw-breakpoints/
 otw-site-test/
+
+# pnpm is authoritative
+/package-lock.json
+/npm-shrinkwrap.json
+/yarn.lock
+/bun.lock
+/bun.lockb

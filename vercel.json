@@ -4,5 +4,7 @@
       "path": "/api/cron/driver-tiers",
       "schedule": "0 0 * * 1"
     }
-  ]
+  ],
+  "installCommand": "corepack pnpm install --frozen-lockfile",
+  "buildCommand": "corepack pnpm build"
 }

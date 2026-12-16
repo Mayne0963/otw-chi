@@ -1,4 +1,6 @@
 # Ordered gates
+
+Priority Zero is open. Complete dependency stabilization before dependent milestones. Verify frozen installs, full and production audit paths, auth lifecycle and isolated staging. Keep the seven milestone gates below.
 Each stage depends on the prior gate. Continue independent investigation during blockers. Record failed validations until resolved.
 1. Map history, workflows, architecture and data flows. Inspect role boundaries, privacy, dependencies, restrictions, mobile, accessibility, performance, cost and deployment. Repair baseline. Require frozen install, security review, lint, static types, units, isolated migration replay with no schema drift and production build. Record manual findings and priorities.
 2. Connect server quotes to booking, scheduling, recurrence and settlement. Test complete road legs, wait and handling, configurable vehicle cost components, labor, overhead, processing and margin without double counting. Persist inputs and versions. Verify retries, webhook recovery, memberships, contracts, invoices, credits and refunds against test ledgers.

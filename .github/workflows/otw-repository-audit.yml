@@ -34,10 +34,10 @@ jobs:
           cat /tmp/otw-findings.txt
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm exec prisma generate
+      - run: pnpm prisma:generate
       - name: Full unit test suite
         run: pnpm exec vitest run
       - name: Full TypeScript check
