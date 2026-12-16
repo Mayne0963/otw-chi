@@ -7,14 +7,17 @@ import { syncUserOnDashboard } from '@/lib/user-sync';
 import { POST } from '@/app/api/stripe/checkout/route';
 import { createCheckoutSession } from '@/app/actions/billing';
 
-const { session, create, retrieve } = vi.hoisted(() => ({ session: vi.fn(), create: vi.fn(), retrieve: vi.fn() }));
+const { session, create, retrieve, listSessions, listSubscriptions } = vi.hoisted(() => ({
+  session: vi.fn(),create:vi.fn(),retrieve:vi.fn(),listSessions:vi.fn(),listSubscriptions:vi.fn(),
+}));
 vi.mock('@/lib/db', () => ({ getPrisma: () => db }));
 vi.mock('@neondatabase/auth/next/server', () => ({ createNeonAuth: () => ({ getSession: session }) }));
 vi.mock('@/lib/stripe', () => ({
   getStripe: () => ({
     prices: { retrieve },
     customers: { create },
-    checkout: { sessions: { create } },
+    checkout: { sessions: { create,list:listSessions } },
+    subscriptions:{list:listSubscriptions},
   }),
 }));
 
@@ -102,6 +105,8 @@ describe('membership checkout integrity', () => {
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://otw.example.invalid');
     const data = login(address());
     session.mockResolvedValue({ data });
+    listSessions.mockResolvedValue({data:[],has_more:false});
+    listSubscriptions.mockImplementation(async function*(){});
     return data;
   };
 
@@ -149,13 +154,46 @@ describe('membership checkout integrity', () => {
       data: { userId: user!.id, planId: plan.id, stripePriceId: 'price_plus_fixture', status: 'ACTIVE' },
     });
     retrieve.mockResolvedValue(price);
-    create.mockResolvedValueOnce({ id: 'cus_test' }).mockResolvedValueOnce({ url: 'https://checkout.invalid' });
+    create.mockResolvedValueOnce({ id: 'cus_test' }).mockResolvedValueOnce({ status:'open',url: 'https://checkout.invalid' });
     expect((await checkout({ plan: 'basic', priceId: price.id })).status).toBe(200);
     expect(create).toHaveBeenLastCalledWith(expect.objectContaining({
       customer: 'cus_test', line_items: [{ price: price.id, quantity: 1 }],
       success_url: expect.stringMatching(/^https:\/\/otw\.example\.invalid\//),
-    }));
+    }),expect.objectContaining({idempotencyKey:expect.any(String)}));
     expect(await db.membershipSubscription.findUnique({ where: { userId: user!.id } }))
       .toMatchObject({ planId: plan.id, stripePriceId: 'price_plus_fixture', status: 'ACTIVE' });
+  });
+
+  it('serializes concurrent membership checkout and reuses one signed provider session',async()=>{
+    const data=setup();
+    const user=await resolveSessionUser(data);
+    retrieve.mockResolvedValue(price);
+    let sessionValue:Record<string,unknown>|undefined;
+    listSessions.mockImplementation(async()=>({data:sessionValue?[sessionValue]:[],has_more:false}));
+    create.mockImplementation(async (input)=>{
+      if(!input.customer)return {id:'cus_concurrent_fixture'};
+      sessionValue={id:'cs_fixture',mode:'subscription',status:'open',metadata:input.metadata,url:'https://checkout.invalid/existing'};
+      return sessionValue;
+    });
+    const actions = [
+      checkout({ plan: 'basic' }),
+      checkout({ plan: 'basic' }),
+      createCheckoutSession('BASIC').catch((error: unknown) => error),
+    ] as const;
+    const [first, second, redirected] = await Promise.all(actions);
+    const responses = [first, second];
+    expect(redirected).toMatchObject({ digest: expect.stringContaining('https://checkout.invalid/existing') });
+    for(const response of responses){
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({url:'https://checkout.invalid/existing'});
+    }
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(await db.membershipSubscription.count({where:{userId:user!.id,stripeCustomerId:'cus_concurrent_fixture'}})).toBe(1);
+    expect(create.mock.calls[0][1]).toEqual({idempotencyKey:`membership-customer:${user!.id}`});
+    sessionValue={...sessionValue,metadata:{userId:user!.id,priceId:'price_other'}};
+    expect((await checkout({plan:'basic'})).status).toBe(409);
+    listSubscriptions.mockImplementation(async function*(){yield {status:'active'};});
+    expect((await checkout({plan:'basic'})).status).toBe(409);
+    expect(create).toHaveBeenCalledTimes(2);
   });
 });
