@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { stagingEnvironmentErrors } from './staging-env.mjs';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -45,6 +46,11 @@ const requiredEnvVars = [
 ];
 
 export function validateEnv() {
+  const stagingErrors = stagingEnvironmentErrors(process.env);
+  if (stagingErrors.length) {
+    throw new Error(stagingErrors.join('\n'));
+  }
+
   const missing = requiredEnvVars.filter((key) => !process.env[key]);
   const hasDbUrl = requiredDbEnvVars.some((key) => Boolean(process.env[key]));
   if (!hasDbUrl) {

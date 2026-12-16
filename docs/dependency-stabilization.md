@@ -35,3 +35,11 @@ The build no longer runs database migrations. Apply the release's migrations exp
 ## Preview binding verification
 
 Vercel built development revision 8041b32 to READY and logged Node 22 and pnpm 10.30.2. The development branch has no branch-specific Auth or database assignment. Its fallback Auth, database, Stripe and Resend variables are also assigned to Production. The visible Neon branches are initialized with parent data. Treat the preview as build evidence only. Before running hosted test journeys, bind a synthetic-only Neon database and Auth tenant, Stripe test keys and restricted communication sinks to the development branch. Confirm explicit separation using environment metadata and test-provider identity without printing connection values.
+
+## Synthetic hosted staging
+
+A separate Neon project named OTW Priority Zero Staging hosts the empty `otw_staging` database and managed Auth. It uses a 0.25 CU compute, a five-minute suspend timeout and development quotas. No production data was copied. All 41 migrations applied, the next deployment found none pending and Prisma reported no schema difference.
+
+The development branch has dedicated Preview variables for the database, Auth, and session signing. The application origin is the Vercel branch alias and the Auth tenant trusts that origin. Stripe uses nonfunctional test-prefixed placeholders until sandbox credentials are available. Commercial delivery and membership sales are disabled. Transactional mail, webhooks, partner intake, shared rate-limit credentials and HERE secrets are cleared for this preview. The Vercel build validates the designated hosts and these safe defaults without printing secret values. Production and unrelated preview settings were untouched.
+
+Use synthetic identities and the protected branch alias for hosted Auth tests. Password recovery delivery requires a controlled mailbox or capture transport. Set up actual test-mode Stripe, routing and communication sinks before claiming full end-to-end verification. Keep connector tests on the isolated data path and record their evidence in EXECUTION.md.
