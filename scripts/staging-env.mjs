@@ -43,16 +43,37 @@ export function stagingEnvironmentErrors(env) {
     }
   }
 
-  for (const key of ['OTW_DELIVERY_OPERATIONS_ACTIVE', 'OTW_MEMBERSHIP_SALES_ACTIVE']) {
-    if (env[key] !== 'false')
-      errors.push(`${key} must be explicitly disabled for this staging configuration.`);
+  if (env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'false') {
+    errors.push('OTW_DELIVERY_OPERATIONS_ACTIVE must be explicitly disabled for staging.');
+  }
+
+  const allowMembershipTests = env.OTW_STAGING_STRIPE_CHECKOUT === 'true';
+  if (env.OTW_MEMBERSHIP_SALES_ACTIVE !== String(allowMembershipTests)) {
+    errors.push('OTW_MEMBERSHIP_SALES_ACTIVE must match OTW_STAGING_STRIPE_CHECKOUT in staging.');
   }
 
   if (
-    !env.STRIPE_SECRET_KEY?.startsWith('sk_test_') ||
+    !/^(?:sk_test_|rk_test_|rkcs_test_)/.test(env.STRIPE_SECRET_KEY ?? '') ||
     !env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith('pk_test_')
   ) {
     errors.push('Staging Stripe keys must use test-mode prefixes.');
+  }
+
+  if (allowMembershipTests) {
+    const priceNames = ['BASIC', 'PLUS', 'PRO', 'ELITE', 'BLACK'];
+    const prices = priceNames.map((name) => env[`STRIPE_PRICE_${name}`] ?? '');
+    if (
+      prices.some((id) => !/^price_[A-Za-z0-9]+$/.test(id)) ||
+      new Set(prices).size !== prices.length
+    ) {
+      errors.push('Staging checkout requires five distinct Stripe sandbox price IDs.');
+    }
+    if (
+      env.STRIPE_SECRET_KEY?.includes('unconfigured') ||
+      env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.includes('unconfigured')
+    ) {
+      errors.push('Staging checkout requires functioning Stripe sandbox keys.');
+    }
   }
 
   for (const key of disabledIntegrations) {

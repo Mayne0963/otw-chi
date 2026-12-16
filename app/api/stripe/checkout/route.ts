@@ -1,3 +1,4 @@
+import { isMembershipCheckoutCustomer, stagingMembershipCheckoutAvailable } from '@/lib/staging-membership';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { resolveSessionUser } from '@/lib/auth/session-user';
@@ -22,7 +23,7 @@ function isStripeInvalidRequestError(error: unknown): boolean {
 }
 
 export async function POST(req: Request) {
-  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true') {
+  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true' || !stagingMembershipCheckoutAvailable()) {
     return NextResponse.json({ error: 'Service activation pending. No payment or operational booking is available.' }, { status: 503 });
   }
   try {
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
 
     const prisma = getPrisma();
     const dbUser = await resolveSessionUser(sessionData);
-    if (!dbUser) {
+    if (!dbUser || !isMembershipCheckoutCustomer(dbUser.email)) {
       return NextResponse.json({ error: 'Account verification required' }, { status: 403 });
     }
     const selection = await resolveCheckoutPlan(parsed.data);

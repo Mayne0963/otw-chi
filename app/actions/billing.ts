@@ -1,5 +1,7 @@
 'use server';
 
+import { isMembershipCheckoutCustomer, stagingMembershipCheckoutAvailable } from '@/lib/staging-membership';
+
 import {
   extractNeonAuthUserId,
   getNeonSession,
@@ -38,7 +40,7 @@ async function resolveSafeReturnPathFromRequestHeaders(
 }
 
 export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' | 'ELITE' | 'BLACK') {
-  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true') throw new Error('Membership sales are not active.');
+  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true' || !stagingMembershipCheckoutAvailable()) throw new Error('Membership sales are not active.');
   const neonSession = await getNeonSession();
   const userId = extractNeonAuthUserId(neonSession);
   
@@ -49,7 +51,7 @@ export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' |
   const prisma = getPrisma();
   
   const user = await resolveSessionUser(neonSession);
-  if (!user) throw new Error('Account verification required');
+  if (!user || !isMembershipCheckoutCustomer(user.email)) throw new Error('Account verification required');
   const selection = await resolveCheckoutPlan({ plan: planCode.toLowerCase() });
   if (!selection) throw new Error('Plan or price unavailable');
   const { priceId } = selection;

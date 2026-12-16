@@ -44,3 +44,24 @@ it.each([
 ])('rejects an unsafe staging value for %s', (key, value, expected) => {
   expect(stagingEnvironmentErrors({ ...env, [key]: value }).join(' ')).toMatch(expected);
 });
+
+it('permits test checkout only with both flags and a distinct sandbox catalog', () => {
+  const sandbox = {
+    ...env,
+    OTW_STAGING_STRIPE_CHECKOUT: 'true',
+    OTW_MEMBERSHIP_SALES_ACTIVE: 'true',
+    STRIPE_SECRET_KEY: 'rkcs_test_fixture',
+    STRIPE_PRICE_BASIC: 'price_basic1',
+    STRIPE_PRICE_PLUS: 'price_plus1',
+    STRIPE_PRICE_PRO: 'price_pro1',
+    STRIPE_PRICE_ELITE: 'price_elite1',
+    STRIPE_PRICE_BLACK: 'price_black1',
+  };
+  expect(stagingEnvironmentErrors(sandbox)).toEqual([]);
+  expect(stagingEnvironmentErrors({ ...sandbox, OTW_STAGING_STRIPE_CHECKOUT: 'false' })).toEqual([
+    expect.stringContaining('OTW_MEMBERSHIP_SALES_ACTIVE'),
+  ]);
+  expect(
+    stagingEnvironmentErrors({ ...sandbox, STRIPE_PRICE_PLUS: sandbox.STRIPE_PRICE_BASIC }),
+  ).toEqual([expect.stringContaining('five distinct')]);
+});

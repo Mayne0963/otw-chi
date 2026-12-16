@@ -35,6 +35,9 @@ export async function POST(req: Request) {
     return new NextResponse('Invalid webhook signature', { status: 400 });
   }
   if (!event.id) return new NextResponse('Missing event ID', { status: 400 });
+  if (process.env.OTW_SYNTHETIC_STAGING === 'true' && event.livemode !== false) {
+    return new NextResponse('Expected a Stripe test event', { status: 400 });
+  }
 
   const db = getPrisma();
   try {
