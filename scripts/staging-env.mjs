@@ -60,6 +60,10 @@ export function stagingEnvironmentErrors(env) {
   }
 
   if (allowMembershipTests) {
+    if (!Number.isFinite(Date.parse(env.OTW_STAGING_STRIPE_VALID_UNTIL ?? ''))) {
+      errors.push('Staging checkout requires a sandbox expiry timestamp.');
+    }
+
     const priceNames = ['BASIC', 'PLUS', 'PRO', 'ELITE', 'BLACK'];
     const prices = priceNames.map((name) => env[`STRIPE_PRICE_${name}`] ?? '');
     if (

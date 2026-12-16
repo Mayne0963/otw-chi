@@ -6,6 +6,7 @@ export function stagingMembershipCheckoutAvailable(
     !staging ||
     (env.VERCEL_ENV === 'preview' &&
       env.OTW_STAGING_STRIPE_CHECKOUT === 'true' &&
+      Date.parse(env.OTW_STAGING_STRIPE_VALID_UNTIL ?? '') > Date.now() &&
       /^(?:sk_test_|rk_test_|rkcs_test_)/.test(env.STRIPE_SECRET_KEY ?? '') &&
       env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith('pk_test_') === true)
   );

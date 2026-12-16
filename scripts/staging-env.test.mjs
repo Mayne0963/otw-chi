@@ -49,6 +49,7 @@ it('permits test checkout only with both flags and a distinct sandbox catalog', 
   const sandbox = {
     ...env,
     OTW_STAGING_STRIPE_CHECKOUT: 'true',
+    OTW_STAGING_STRIPE_VALID_UNTIL: '2026-12-23T00:00:00Z',
     OTW_MEMBERSHIP_SALES_ACTIVE: 'true',
     STRIPE_SECRET_KEY: 'rkcs_test_fixture',
     STRIPE_PRICE_BASIC: 'price_basic1',
@@ -58,6 +59,9 @@ it('permits test checkout only with both flags and a distinct sandbox catalog', 
     STRIPE_PRICE_BLACK: 'price_black1',
   };
   expect(stagingEnvironmentErrors(sandbox)).toEqual([]);
+  expect(
+    stagingEnvironmentErrors({ ...sandbox, OTW_STAGING_STRIPE_VALID_UNTIL: undefined }),
+  ).toEqual([expect.stringContaining('expiry timestamp')]);
   expect(stagingEnvironmentErrors({ ...sandbox, OTW_STAGING_STRIPE_CHECKOUT: 'false' })).toEqual([
     expect.stringContaining('OTW_MEMBERSHIP_SALES_ACTIVE'),
   ]);
