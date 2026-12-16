@@ -172,8 +172,7 @@ export async function POST(_req: Request) {
     const subscriptions = await stripe.subscriptions.list({
       customer: stripeCustomerId,
       status: 'all', // Fetch all to handle canceled/past_due updates too
-      limit: 1,
-      expand: ['data.latest_invoice'],
+      limit: 100,
     });
 
     if (subscriptions.data.length === 0) {
@@ -184,9 +183,20 @@ export async function POST(_req: Request) {
       });
     }
 
-    const sub = subscriptions.data[0];
+    const live = subscriptions.data.filter((item) => statusMap[item.status] !== 'CANCELED');
+    const conflict = () => NextResponse.json({ error: 'Subscription reconciliation pending' }, { status: 409 });
+    if (subscriptions.has_more || live.length > 1) return conflict();
+    const sub = live[0] ?? subscriptions.data.find((item) => item.id === membership?.stripeSubId)
+      ?? subscriptions.data[0];
+    if (membership?.stripeSubId === sub.id && membership.status === 'CANCELED' && live.length) {
+      return conflict();
+    }
+    if (membership?.stripeSubId && membership.stripeSubId !== sub.id &&
+        !subscriptions.data.some((item) => item.id === membership.stripeSubId)) return conflict();
+    const subject = sub.metadata.neonAuthUserId ?? sub.metadata.neonAuthId;
     if (
       objectId(sub.customer) !== stripeCustomerId ||
+      (subject && subject !== user.neonAuthId) ||
       (sub.metadata.userId && sub.metadata.userId !== user.id)
     ) {
       return NextResponse.json({ error: 'Subscription owner mismatch' }, { status: 409 });
@@ -197,27 +207,24 @@ export async function POST(_req: Request) {
     const plan = priceId && (await prisma.membershipPlan.findUnique({ where: { stripePriceId: priceId } }));
     if (!plan) return NextResponse.json({ error: 'Unrecognized subscription plan' }, { status: 409 });
 
-    // 4. Update DB
-    await prisma.membershipSubscription.upsert({
-      where: { userId: user.id },
-      update: {
-        status,
-        currentPeriodEnd,
-        stripeCustomerId,
-        stripeSubId: sub.id,
-        stripePriceId: priceId,
-        ...(plan ? { planId: plan.id } : {}),
-      },
-      create: {
-        userId: user.id,
-        status,
-        currentPeriodEnd,
-        stripeCustomerId,
-        stripeSubId: sub.id,
-        stripePriceId: priceId,
-        planId: plan.id,
-      },
-    });
+    // Compare against the binding read before the remote call. A webhook
+    // committed in the meantime takes precedence over this snapshot.
+    const data = {
+      status, currentPeriodEnd, stripeCustomerId, stripeSubId: sub.id, stripePriceId: priceId, planId: plan.id,
+    };
+    const result = membership
+      ? await prisma.membershipSubscription.updateMany({
+          where: {
+            id: membership.id, stripeSubId: membership.stripeSubId, stripeCustomerId: membership.stripeCustomerId,
+            status: membership.status, planId: membership.planId, currentPeriodEnd: membership.currentPeriodEnd,
+            stripePriceId: membership.stripePriceId,
+          },
+          data,
+        })
+      : await prisma.membershipSubscription.createMany({
+          data: [{ userId: user.id, ...data }], skipDuplicates: true,
+        });
+    if (!result.count) return conflict();
 
     return NextResponse.json({
       synced: true,

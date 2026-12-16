@@ -287,6 +287,32 @@ describe('membership reconciliation', () => {
     expect(await db.paymentTransaction.count({ where: { userId: user.id } })).toBe(1);
     await db.membershipSubscription.update({ where: { userId: user.id }, data: { status: 'CANCELED' } });
     expect(await check()).toMatchObject({ active: false, status: 'CANCELED', balanceMiles: 60 });
+    const late = { ...invoice, id: 'in_' + randomUUID() };
+    checkout.mockResolvedValueOnce({ ...paid, invoice: late.id, subscription: { ...subscription, latest_invoice: late } });
+    expect(await check()).toMatchObject({ active: false, status: 'CANCELED', balanceMiles: 60 });
+  });
+
+  it('rejects ambiguous refreshes and a snapshot racing with cancellation', async () => {
+    const { user, subscription } = await fixture();
+    session.mockResolvedValue({ data: { user: { id: user.neonAuthId } } });
+    const where = { userId: user.id };
+    const check = () => refresh(new Request('http://localhost/api/billing/sync', { method: 'POST' }));
+    expect(await deliver(event('customer.subscription.created', subscription))).toBe(200);
+    const other = { ...subscription, id: 'sub_' + randomUUID() };
+    subscriptions.mockResolvedValueOnce({ data: [other, subscription] });
+    expect((await check()).status).toBe(409);
+    subscriptions.mockResolvedValueOnce({ data: [{ ...other, status: 'canceled' }, subscription] });
+    expect(await (await check()).json()).toMatchObject({ status: 'ACTIVE' });
+    subscriptions.mockImplementationOnce(async () => {
+      await db.membershipSubscription.update({ where, data: { status: 'CANCELED' } });
+      return { data: [subscription] };
+    });
+    expect((await check()).status).toBe(409);
+    subscriptions.mockResolvedValueOnce({ data: [subscription] });
+    expect((await check()).status).toBe(409);
+    expect(await db.membershipSubscription.findUnique({ where })).toMatchObject({
+      status: 'CANCELED', stripeSubId: subscription.id,
+    });
   });
 
   it('requires a unique metadata match to recover a Stripe customer', async () => {

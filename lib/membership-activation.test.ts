@@ -35,6 +35,7 @@ describe('Atomic Membership Activation', () => {
 
     mockPrisma = {
       membershipSubscription: { 
+        findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({ id: 'sub_123', status: 'ACTIVE' }), 
       },
       serviceMilesWallet: { 

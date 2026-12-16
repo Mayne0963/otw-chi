@@ -19,7 +19,18 @@ interface ActivationParams {
 }
 
 export async function activateMembershipAtomically(params: ActivationParams) {
-  return getPrisma().$transaction((tx) => activateMembershipInTransaction(tx, params), {
+  return getPrisma().$transaction(async (tx) => {
+    // A checkout redirect can race the authoritative subscription webhook.
+    const current = await tx.membershipSubscription.findUnique({ where: { userId: params.userId } });
+    if (
+      (current?.stripeCustomerId && current.stripeCustomerId !== params.stripeCustomerId) ||
+      (current?.stripeSubId && current.stripeSubId !== params.subscriptionId) ||
+      (current?.stripeSubId === params.subscriptionId && current.status === 'CANCELED')
+    ) {
+      return { status: 'DEFERRED', membership: current, milesAdded: 0 };
+    }
+    return activateMembershipInTransaction(tx, params);
+  }, {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
   });
 }
