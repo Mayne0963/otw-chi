@@ -40,6 +40,7 @@ describe('Stripe Webhook - Plan Resolution Recovery', () => {
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     membershipSubscription: {
+      findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn(),
       upsert: vi.fn(),
       update: vi.fn(),

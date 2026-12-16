@@ -9,3 +9,5 @@ Each stage depends on the prior gate. Continue independent investigation during 
 5. Deliver Courtesy, Workforce and Fleet. Exercise shared capacity, shift changes, compliance expiry, assignment conflicts and maintenance downtime with synthetic records.
 6. Integrate Command and independent service switches. Reconcile every measure against fixtures, test role restrictions and audit changes. Show insufficient data where recommendations lack evidence.
 7. Run all GOALS journeys on isolated staging. Verify authorization, payment, communication, migration, browser, accessibility, mobile, performance and failure recovery. Rehearse rollback, document operating procedures and open reviewed release PR. No automatic production promotion.
+
+Priority Zero Stripe regression acceptance — replay creation, updates, deletion, checkout and payment after cancellation and replacement. Preserve the replacement subscription, keep canceled IDs terminal, record genuine invoice collections exactly once and grant no additional credits from obsolete events.

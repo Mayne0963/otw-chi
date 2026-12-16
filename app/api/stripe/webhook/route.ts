@@ -105,7 +105,11 @@ async function prepareSubscription(event: Stripe.Event) {
     }
     return { subscription, fallback };
   } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
-    subscription = event.data.object;
+    // Stripe may deliver lifecycle snapshots out of order.
+    subscription = await getStripe().subscriptions.retrieve(event.data.object.id);
+    if (subscription.id !== event.data.object.id || objectId(subscription.customer) !== objectId(event.data.object.customer)) {
+      throw new Error('Subscription identity mismatch');
+    }
   }
   const metadata = subscription?.metadata;
   if (subscription && (!metadata?.userId || (!metadata.planCode && !metadata.planName))) {
@@ -218,6 +222,21 @@ async function applyEvent(
     };
   }
 
+  async function canApplySubscription(userId: string, subscription: Stripe.Subscription) {
+    const current = await prisma.membershipSubscription.findUnique({ where: { userId } });
+    if (current?.stripeCustomerId && current.stripeCustomerId !== objectId(subscription.customer)) {
+      throw new Error('Subscription customer mismatch');
+    }
+    const terminal = statusMap[subscription.status] === 'CANCELED';
+    if (!current?.stripeSubId) return true;
+    if (current.stripeSubId === subscription.id) return current.status !== 'CANCELED';
+    if (terminal) return false;
+    // Retry after the previous cancellation commits or a fresh provider read
+    // resolves a stale snapshot. Never silently replace a live entitlement.
+    if (current.status !== 'CANCELED') throw new Error('Conflicting current subscription');
+    return true;
+  }
+
   async function upsertMembershipFromStripeSubscription(subscription: Stripe.Subscription) {
     const context = await resolveSubscriptionContext(subscription);
     if (!context) throw new Error("Missing subscription owner");
@@ -225,8 +244,7 @@ async function applyEvent(
     // Lifecycle updates do not prove payment. Only a settled invoice or paid
     // checkout may allocate miles.
     const { userId, status, priceId, planRecord, currentPeriodEnd, stripeCustomerId } = context;
-
-
+    if (!(await canApplySubscription(userId, subscription))) return;
 
     await prisma.membershipSubscription.upsert({
       where: { userId },
@@ -591,15 +609,13 @@ async function applyEvent(
       if (!context?.planRecord || !invoiceId || context.stripeCustomerId !== objectId(session.customer)) {
         throw new Error('Incomplete membership checkout');
       }
+      if (context.status === 'CANCELED' || !(await canApplySubscription(context.userId, subscription))) return;
       await activateMembershipInTransaction(prisma, {
         ...context, planRecord: context.planRecord, invoiceId, subscriptionId,
       });
-    } else if (event.type === 'customer.subscription.created') {
-      const subscription = event.data.object as Stripe.Subscription;
-      await upsertMembershipFromStripeSubscription(subscription);
-    } else if (event.type === 'customer.subscription.updated') {
-      const subscription = event.data.object as Stripe.Subscription;
-      await upsertMembershipFromStripeSubscription(subscription);
+    } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
+      if (!prepared.subscription) throw new Error('Missing subscription');
+      await upsertMembershipFromStripeSubscription(prepared.subscription);
     } else if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.paid') {
       const invoice = event.data.object as Stripe.Invoice;
       if (invoice.status !== 'paid') return;
@@ -618,7 +634,8 @@ async function applyEvent(
         throw new Error('Unresolved invoice owner or plan');
       }
       // Mid-cycle adjustments collect money without starting a new credit period.
-      if (invoice.billing_reason !== 'subscription_update' && invoice.billing_reason !== 'subscription_threshold') {
+      if (invoice.billing_reason !== 'subscription_update' && invoice.billing_reason !== 'subscription_threshold'
+          && context.status !== 'CANCELED' && await canApplySubscription(context.userId, subscription)) {
         await activateMembershipInTransaction(prisma, {
           ...context, planRecord: context.planRecord, subscriptionId, invoiceId: invoice.id,
         });
@@ -650,7 +667,7 @@ async function applyEvent(
         userId = membership?.userId ?? undefined;
       }
 
-      if (userId) {
+      if (userId && await canApplySubscription(userId, subscription)) {
         await prisma.membershipSubscription.upsert({
           where: { userId },
           update: {

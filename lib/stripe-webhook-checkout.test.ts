@@ -49,6 +49,7 @@ describe('Stripe Webhook - Checkout Session Completed', () => {
       findFirst: vi.fn(),
     },
     membershipSubscription: {
+      findUnique: vi.fn().mockResolvedValue(null),
       upsert: vi.fn(),
     },
     deliveryRequest: {

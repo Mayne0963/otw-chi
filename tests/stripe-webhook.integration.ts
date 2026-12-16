@@ -144,8 +144,58 @@ describe('signed Stripe events on PostgreSQL', () => {
     expect(payments.reduce((n, row) => n + row.amountCents, 0)).toBe(19800);
   });
 
+  it('retries a replacement invoice arriving before the old cancellation', async () => {
+    const { user, subscription, invoice } = await fixture();
+    expect(await deliver(event('customer.subscription.created', subscription))).toBe(200);
+    const replacement = { ...subscription, id: 'sub_' + randomUUID() };
+    retrieve.mockResolvedValue(replacement);
+    const payment = event('invoice.paid', { ...invoice, subscription: replacement.id });
+    expect(await deliver(payment)).toBe(500);
+    expect(await db.stripeWebhookEvent.count({ where: { stripeEventId: payment.id } })).toBe(0);
+    expect(await db.paymentTransaction.count({ where: { userId: user.id } })).toBe(0);
+    expect(await deliver(event('customer.subscription.deleted', { ...subscription, status: 'canceled' }))).toBe(200);
+    expect(await deliver(payment)).toBe(200);
+    expect(await deliver(payment)).toBe(200);
+    const where = { userId: user.id };
+    expect(await db.membershipSubscription.findUnique({ where })).toMatchObject({
+      stripeSubId: replacement.id, status: 'ACTIVE',
+    });
+    expect(await db.serviceMilesWallet.findUnique({ where })).toMatchObject({ balanceMiles: 60 });
+    expect(await db.paymentTransaction.count({ where })).toBe(1);
+  });
+
+  it('keeps cancellation terminal and reconciles late collections without displacing a replacement', async () => {
+    const { user, subscription, invoice } = await fixture();
+    const where = { userId: user.id };
+    const canceled = { ...subscription, status: 'canceled', latest_invoice: invoice.id };
+    expect(await deliver(event('customer.subscription.deleted', canceled))).toBe(200);
+    // A provider read started before cancellation can still return an active snapshot.
+    expect(await deliver(event('customer.subscription.updated', subscription))).toBe(200);
+    expect(await db.membershipSubscription.findUnique({ where })).toMatchObject({ status: 'CANCELED' });
+    const replacement = { ...subscription, id: 'sub_' + randomUUID() };
+    retrieve.mockResolvedValue(replacement);
+    expect(await deliver(event('customer.subscription.created', replacement))).toBe(200);
+    retrieve.mockResolvedValue(canceled);
+    expect(await deliver(event('customer.subscription.deleted', canceled))).toBe(200);
+    expect(await deliver(event('customer.subscription.created', subscription))).toBe(200);
+    expect(await deliver(event('checkout.session.completed', {
+      subscription: subscription.id, invoice: invoice.id, customer: subscription.customer, payment_status: 'paid',
+    }))).toBe(200);
+    for (const type of ['invoice.paid', 'invoice.payment_succeeded']) {
+      expect(await deliver(event(type, invoice))).toBe(200);
+    }
+    expect(await db.membershipSubscription.findUnique({ where })).toMatchObject({
+      stripeSubId: replacement.id, status: 'ACTIVE',
+    });
+    expect(await db.serviceMilesWallet.count({ where })).toBe(0);
+    expect(await db.paymentTransaction.findMany({ where })).toMatchObject([
+      { stripeReference: invoice.id, amountCents: 9900 },
+    ]);
+  });
+
   it('does not grant miles for an unpaid subscription update', async () => {
     const { user, invoice, subscription } = await fixture();
+    retrieve.mockResolvedValue({ ...subscription, status: 'past_due' });
     expect(
       await deliver(
         event('customer.subscription.updated', {
