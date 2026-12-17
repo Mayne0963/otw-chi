@@ -1,3 +1,4 @@
+import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { Prisma, ServiceMilesTransactionType, MembershipStatus } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { calculateMonthlyMilesRollover, UNLIMITED_SERVICE_MILES } from './membership-miles';
@@ -19,7 +20,7 @@ interface ActivationParams {
 }
 
 export async function activateMembershipAtomically(params: ActivationParams) {
-  return getPrisma().$transaction(async (tx) => {
+  const activate = () => getPrisma().$transaction(async (tx) => {
     // A checkout redirect can race the authoritative subscription webhook.
     const current = await tx.membershipSubscription.findUnique({ where: { userId: params.userId } });
     if (
@@ -33,6 +34,16 @@ export async function activateMembershipAtomically(params: ActivationParams) {
   }, {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
   });
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await activate();
+    } catch (error) {
+      const code = prismaTransactionErrorCode(error);
+      if (attempt === 4 || (code !== 'P2034' && code !== 'P2002')) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 15 * 2 ** attempt + Math.random() * 15));
+    }
+  }
 }
 
 export async function activateMembershipInTransaction(

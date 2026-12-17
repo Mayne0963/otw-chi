@@ -73,25 +73,11 @@ export async function createSystemRequestMessage(
 ) {
   const { deliveryRequestId, senderUserId, senderRole, messageText } = options;
 
-  try {
-    return await client.requestMessage.create({
-      data: {
-        deliveryRequestId,
-        senderUserId,
-        senderRole,
-        messageText,
-        isSystem: true,
-      },
-    });
-  } catch (error) {
-    console.warn('Failed to write system request message', {
-      deliveryRequestId,
-      senderUserId,
-      messageText,
-      error,
-    });
-    return null;
-  }
+  // Callers write messages inside the state transition transaction. Let a
+  // database failure abort it so retryable conflicts retain their original code.
+  return client.requestMessage.create({
+    data: { deliveryRequestId, senderUserId, senderRole, messageText, isSystem: true },
+  });
 }
 
 export async function closeRequestChat(
