@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { acknowledgementStatusLabel, getBookingAcknowledgementAlerts } from '@/lib/admin-booking-acknowledgements';
 import OtwPageShell from "@/components/ui/otw/OtwPageShell";
 import OtwSectionHeader from "@/components/ui/otw/OtwSectionHeader";
 import OtwCard from "@/components/ui/otw/OtwCard";
@@ -31,7 +33,7 @@ export default async function AdminOtwOsPage() {
   since.setDate(since.getDate() - 30);
   const startOfWeek = startOfCurrentWeek(now);
 
-  const [requests, profiles, ordersPlacedThisWeek] = await Promise.all([
+  const [requests, profiles, ordersPlacedThisWeek, acknowledgementAlerts] = await Promise.all([
     prisma.deliveryRequest.findMany({
       where: { status: DeliveryRequestStatus.DELIVERED, completedAt: { gte: since } },
       select: {
@@ -79,6 +81,7 @@ export default async function AdminOtwOsPage() {
         status: { not: DeliveryRequestStatus.DRAFT },
       },
     }),
+    getBookingAcknowledgementAlerts(now),
   ]);
 
   const driverProfileByUserId = new Map(profiles.map((p) => [p.userId, p]));
@@ -237,6 +240,31 @@ export default async function AdminOtwOsPage() {
         title="OTW-OS"
         subtitle="Economy metrics for the last 30 days with a live weekly snapshot."
       />
+
+      <OtwCard className="mt-4 p-5">
+        <h2 className="text-lg font-semibold">Booking acknowledgments</h2>
+        {!acknowledgementAlerts.available ? (
+          <p className="mt-2 text-sm text-white/70">Acknowledgment status is temporarily unavailable.</p>
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-white/70">
+              {acknowledgementAlerts.reviewCount} need review · {acknowledgementAlerts.dueCount} ready for a delivery attempt
+            </p>
+            {acknowledgementAlerts.jobs.length > 0 && (
+              <ul className="mt-3 divide-y divide-white/10 text-sm">
+                {acknowledgementAlerts.jobs.map((job) => (
+                  <li key={job.requestId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <Link className="underline" href={`/admin/requests/${encodeURIComponent(job.requestId)}`}>
+                      Request {job.requestId}
+                    </Link>
+                    <span>{acknowledgementStatusLabel(job.status)} · {job.attempts} attempts</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </OtwCard>
 
       <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <OtwCard className="p-5 sm:p-6">

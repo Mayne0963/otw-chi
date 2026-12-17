@@ -1,3 +1,4 @@
+import { acknowledgementStatusLabel, getAdminBookingAcknowledgement } from '@/lib/admin-booking-acknowledgements';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
@@ -132,6 +133,7 @@ export default async function AdminRequestDetailPage({
   }
 
   const request = await getRequest(resolvedId) as any;
+  const acknowledgement = request ? await getAdminBookingAcknowledgement(resolvedId) : null;
   const routeStops = request
     ? getRequestRouteStops(request.quoteBreakdown, {
         pickupAddress: request.pickupAddress,
@@ -196,6 +198,36 @@ export default async function AdminRequestDetailPage({
                 Created {formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}
               </div>
             </div>
+
+            <section aria-label="Booking acknowledgment" className="rounded-lg bg-white/5 p-4 text-sm">
+              <h2 className="font-semibold text-white">Booking acknowledgment</h2>
+              {acknowledgement?.available ? (
+                acknowledgement.job ? (
+                  <dl className="mt-2 space-y-1 text-white/80">
+                    <div><dt className="inline">Status</dt> <dd className="inline">{acknowledgementStatusLabel(acknowledgement.job.status)}</dd></div>
+                    <div><dt className="inline">Attempts</dt> <dd className="inline">{acknowledgement.job.attempts}</dd></div>
+                    {acknowledgement.job.sentAt && (
+                      <div><dt className="inline">Provider accepted</dt>{' '}
+                        <dd className="inline">{formatDistanceToNow(acknowledgement.job.sentAt, { addSuffix: true })}</dd>
+                      </div>
+                    )}
+                    {acknowledgement.job.providerMessageId && (
+                      <div><dt className="inline">Provider reference</dt>{' '}
+                        <dd className="inline break-all font-mono">{acknowledgement.job.providerMessageId}</dd>
+                      </div>
+                    )}
+                    {acknowledgement.job.lastError && (
+                      <div><dt className="inline">Last error code</dt>{' '}
+                        <dd className="inline font-mono">{acknowledgement.job.lastError}</dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : <p className="mt-2">No acknowledgment job was recorded.</p>
+              ) : <p className="mt-2">Acknowledgment status is temporarily unavailable.</p>}
+              {acknowledgement?.available && acknowledgement.job?.status === 'REVIEW' && (
+                <p className="mt-2">Verify the provider outcome before sending another message.</p>
+              )}
+            </section>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="p-4 rounded-lg bg-white/5">
