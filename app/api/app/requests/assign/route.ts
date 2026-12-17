@@ -2,9 +2,10 @@ export const runtime = 'nodejs';
 
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
-import { DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
+import { assertDriverAssignmentCapacity, DriverCapacityError } from '@/lib/driver-assignment';
 import {
   DISPATCH_PAYMENT_REQUIRED_ERROR,
   isDispatchBlockedByPayment,
@@ -97,26 +98,14 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    const activeRequest = await prisma.deliveryRequest.findFirst({
-      where: {
-        assignedDriverId: driverProfile.id,
-        status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
-        id: { not: request.id },
-      },
-      select: { id: true },
-    });
-    if (activeRequest) {
-      return NextResponse.json(
-        { success: false, error: 'Driver already has an active request' },
-        { status: 400 }
-      );
-    }
-
     const updated = await prisma.$transaction(async (tx) => {
+      await assertDriverAssignmentCapacity(tx, driverProfile.id, request.id);
+      const assignedAt = new Date();
       const assignment = await tx.deliveryRequest.updateMany({
         where: { id: request.id, status: 'REQUESTED', assignedDriverId: null },
         data: {
           assignedDriverId: driverProfile.id,
+          assignedAt,
           status: 'ASSIGNED',
           chatEnabled: true,
           chatClosedAt: null,
@@ -127,7 +116,7 @@ export async function POST(req: Request) {
       const assigned = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: request.id } });
 
       await tx.driverAssignment.create({
-        data: { deliveryRequestId: request.id, driverId: driverProfile.id },
+        data: { deliveryRequestId: request.id, driverId: driverProfile.id, assignedAt },
       });
 
       await createSystemRequestMessage(tx, {
@@ -138,10 +127,13 @@ export async function POST(req: Request) {
       });
 
       return assigned;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     if (!updated) return NextResponse.json({ success: false, error: 'Request is no longer available' }, { status: 409 });
     return NextResponse.json({ success: true, request: updated });
   } catch (e) {
+    if (e instanceof DriverCapacityError) {
+      return NextResponse.json({ success: false, error: e.message }, { status: 400 });
+    }
     const message = e instanceof Error ? e.message : 'Server error';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

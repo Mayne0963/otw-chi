@@ -2,12 +2,11 @@
 
 // PrismaClient is not imported here; getPrisma() from '@/lib/db' provides the client instance
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive, deliveryOperationsActive } from '@/lib/delivery-activation';
-import type { Prisma } from '@prisma/client';
-import { DeliveryRequestStatus } from '@prisma/client';
+import { DeliveryRequestStatus, Prisma } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { revalidatePath } from 'next/cache';
-import { DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
+import { assertDriverAssignmentCapacity, DriverCapacityError, DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
 import {
   completeDeliveryRequest as completeDeliveryRequestLifecycle,
   markDriverArrived as markDriverArrivedLifecycle,
@@ -207,22 +206,6 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
       error: DRIVER_OWN_REQUEST_ERROR,
     };
   }
-  const activeJob = await prisma.deliveryRequest.findFirst({
-    where: {
-      assignedDriverId: driverProfile.id,
-      status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
-      id: { not: requestId },
-    },
-    select: { id: true },
-  });
-  if (activeJob) {
-    return {
-      ok: false,
-      code: 'DRIVER_BUSY',
-      error: 'Driver already has an active request',
-    };
-  }
-  
   if (job.assignedDriverId) {
     return {
       ok: false,
@@ -234,11 +217,14 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
   let updatedRequestId = requestId;
   try {
     const updated = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await assertDriverAssignmentCapacity(tx, driverProfile.id, requestId);
+      const assignedAt = new Date();
       const assignment = await tx.deliveryRequest.updateMany({
         where: { id: requestId, status: 'REQUESTED', assignedDriverId: null },
         data: {
           status: 'ASSIGNED',
           assignedDriverId: driverProfile.id,
+          assignedAt,
           chatEnabled: true,
           chatClosedAt: null,
         },
@@ -246,6 +232,10 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
 
       if (assignment.count !== 1) return null;
       const assigned = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
+
+      await tx.driverAssignment.create({
+        data: { deliveryRequestId: requestId, driverId: driverProfile.id, assignedAt },
+      });
 
       await createSystemRequestMessage(tx, {
         deliveryRequestId: assigned.id,
@@ -255,11 +245,14 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
       });
 
       return assigned;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     if (!updated) return { ok: false, code: 'ALREADY_ASSIGNED', error: 'Job is no longer available' };
     updatedRequestId = updated.id;
   } catch (error) {
+    if (error instanceof DriverCapacityError) {
+      return { ok: false, code: 'DRIVER_BUSY', error: error.message };
+    }
     console.error('[acceptJob] Failed to assign job:', error);
     return {
       ok: false,

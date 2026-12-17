@@ -98,3 +98,46 @@ it('allows only one winner when two drivers accept the same order', async () => 
   expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
   expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(1);
 });
+
+it('keeps one active order when a driver accepts different jobs through concurrent entry points', async () => {
+  const { owner, driver, profile, order } = await fixture();
+  currentUser.mockResolvedValue(driver);
+  const [apiOrder, transitionOrder, coreOrder] = await Promise.all(
+    [null, profile.id, null].map((assignedDriverId) =>
+      db.deliveryRequest.create({
+        data: {
+          userId: owner.id, pickupAddress: 'Fixture', dropoffAddress: 'Destination',
+          status: 'REQUESTED', serviceType: 'FOOD', paymentRequired: false, assignedDriverId,
+        },
+      }),
+    ),
+  );
+  const results = await Promise.allSettled([
+    acceptJob(order.id),
+    assign(post({ id: apiOrder.id, driverProfileId: profile.id })),
+    transition(transitionOrder.id, 'ASSIGNED'),
+    acceptDeliveryRequest(coreOrder.id, profile.id, db),
+  ]);
+
+  const successes = results.filter((result) =>
+    result.status === 'fulfilled' &&
+    (result.value instanceof Response ? result.value.ok :
+      'ok' in result.value ? result.value.ok : result.value.status === 'ASSIGNED'),
+  );
+  expect(successes).toHaveLength(1);
+  expect(await db.deliveryRequest.count({ where: { assignedDriverId: profile.id, status: 'ASSIGNED' } })).toBe(1);
+  const settled = await db.deliveryRequest.findFirstOrThrow({ where: { assignedDriverId: profile.id, status: 'ASSIGNED' } });
+  expect(settled.assignedAt).toBeInstanceOf(Date);
+  expect(await db.driverAssignment.findMany({ where: { driverId: profile.id } })).toMatchObject([
+    { deliveryRequestId: settled.id, assignedAt: settled.assignedAt },
+  ]);
+  const jobIds = [order, apiOrder, transitionOrder, coreOrder].map(({ id }) => id);
+  expect(await db.requestMessage.count({ where: { deliveryRequestId: { in: jobIds } } })).toBe(1);
+
+  // Model a completed prior job, then verify capacity becomes available again.
+  await db.deliveryRequest.update({ where: { id: settled.id }, data: { status: 'DELIVERED' } });
+  const waiting = [order, apiOrder, coreOrder].find(({ id }) => id !== settled.id)!;
+  expect(await acceptDeliveryRequest(waiting.id, profile.id, db)).toMatchObject({
+    id: waiting.id, assignedDriverId: profile.id, status: 'ASSIGNED',
+  });
+});

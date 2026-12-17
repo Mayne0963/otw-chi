@@ -1,8 +1,7 @@
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
-import { DeliveryRequestStatus, DriverEarningStatus, Role } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { DeliveryRequestStatus, DriverEarningStatus, Prisma, Role } from '@prisma/client';
 import { calculateDriverPayCents } from './driver-pay';
-import { DRIVER_ACTIVE_REQUEST_STATUSES } from './driver-assignment';
+import { assertDriverAssignmentCapacity } from './driver-assignment';
 import {
   DISPATCH_PAYMENT_REQUIRED_ERROR,
   isDispatchBlockedByPayment,
@@ -14,7 +13,7 @@ import {
 } from './request-chat';
 
 type PrismaLikeClient = {
-  $transaction: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
+  $transaction: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, options?: { isolationLevel: Prisma.TransactionIsolationLevel }) => Promise<T>;
 };
 
 export async function acceptDeliveryRequest(requestId: string, driverId: string, client: PrismaLikeClient) {
@@ -65,17 +64,7 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
     if (request.userId === driverProfile.userId) {
       throw new Error('Drivers cannot accept their own requests');
     }
-    const existingActiveRequest = await tx.deliveryRequest.findFirst({
-      where: {
-        assignedDriverId: driverId,
-        status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
-        id: { not: requestId },
-      },
-      select: { id: true },
-    });
-    if (existingActiveRequest) {
-      throw new Error('Driver already has an active request');
-    }
+    await assertDriverAssignmentCapacity(tx, driverId, requestId);
 
     const now = new Date();
     const breakdown = request.quoteBreakdown as unknown as {
@@ -139,7 +128,7 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
     });
 
     return updatedRequest;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export async function markDriverArrived(requestId: string, driverId: string, client: PrismaLikeClient) {
