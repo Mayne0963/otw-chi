@@ -575,9 +575,10 @@ export async function submitDeliveryRequest(
         });
         if (existing) return checkBooking(existing, input.fingerprint);
 
-        // Serializable contention can roll back every concurrent attempt before any row exists.
-        if (error.code !== 'P2034' || attempt === 4) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+        // The competing write may be to the wallet or ledger, before a request row exists.
+        // Retry either conflict with a fresh serializable snapshot.
+        if (attempt === 5) throw error;
+        await waitForTransactionRetry(attempt);
       }
     }
   };
@@ -613,6 +614,10 @@ export async function submitDeliveryRequest(
   };
 }
 
+function waitForTransactionRetry(attempt: number) {
+  return new Promise((resolve) => setTimeout(resolve, 15 * 2 ** (attempt - 1) + Math.random() * 15));
+}
+
 export async function cancelDeliveryRequest(requestId: string, userId: string) {
   const pending = await prisma.deliveryRequest.findFirst({
     where: { id: requestId, userId },
@@ -635,7 +640,7 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
       throw new Error('An overage payment is processing. Refresh the request before canceling.');
     }
   }
-  return await prisma.$transaction(
+  const cancel = () => prisma.$transaction(
     async (tx) => {
       const request = await tx.deliveryRequest.findFirst({
         where: { id: requestId, userId },
@@ -744,4 +749,15 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await cancel();
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2034' || attempt === 5) throw error;
+      // Only the SQL transaction is retried. Card release already finished.
+      await waitForTransactionRetry(attempt);
+    }
+  }
 }

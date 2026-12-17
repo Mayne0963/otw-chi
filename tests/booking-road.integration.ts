@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { afterAll, afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { db } from './postgres';
 import { POST as quote } from '@/app/api/delivery-requests/quote/route';
@@ -11,13 +12,29 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   email: vi.fn(),
   fetch: vi.fn(),
+  walletConflict: false,
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 vi.mock('@/lib/db', async () => {
   const { db } = await import('./postgres');
-  return { prisma: db, getPrisma: () => db };
+  const client = db.$extends({
+    query: {
+      serviceMilesWallet: {
+        async upsert({ args, query }) {
+          if (mocks.walletConflict) {
+            mocks.walletConflict = false;
+            throw new Prisma.PrismaClientKnownRequestError('Synthetic wallet unique conflict', {
+              code: 'P2002', clientVersion: 'test',
+            });
+          }
+          return query(args);
+        },
+      },
+    },
+  });
+  return { prisma: client, getPrisma: () => client };
 });
 vi.mock('@/lib/auth/roles', () => ({ getCurrentUser: mocks.auth }));
 vi.mock('@/lib/auth/server', () => ({
@@ -252,6 +269,23 @@ vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   cache: (fn: unknown) => fn,
 }));
+
+it('recovers a wallet uniqueness conflict before the booking row exists', async () => {
+  await member();
+  mocks.walletConflict = true;
+  try {
+    const key = randomUUID();
+    const response = await order(post(request, key));
+    expect(response.status).toBe(200);
+    const booking = await response.json();
+    expect(booking.id).toEqual(expect.any(String));
+    expect(mocks.walletConflict).toBe(false);
+    expect(await db.deliveryRequest.count({ where: { userId } })).toBe(1);
+    expect(mocks.email).toHaveBeenCalledTimes(1);
+  } finally {
+    mocks.walletConflict = false;
+  }
+});
 
 it.each([true, false])(
   'recovers concurrent standard orders once with membership %s',
