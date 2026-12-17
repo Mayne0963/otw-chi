@@ -1,4 +1,4 @@
-import type { PrismaClient, User } from '@prisma/client';
+import type { Prisma, User } from '@prisma/client';
 
 /**
  * Shared-secret auth for partner (restaurant) order intake, e.g. Broski's Kitchen
@@ -37,7 +37,7 @@ export function isAuthorizedPartnerRequest(req: Request): boolean {
  * attach this record (synthesized neonAuthId `broskis-partner:<email>`).
  */
 export async function findOrCreatePartnerCustomer(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   input: { email: string; name?: string | null },
 ): Promise<User> {
   const email = input.email.trim().toLowerCase();
@@ -63,12 +63,6 @@ export async function findOrCreatePartnerCustomer(
     },
   });
 
-  // Parity with a natively-created customer (best-effort; non-fatal).
-  await prisma.customerProfile
-    .create({ data: { userId: created.id } })
-    .catch((profileError) => {
-      console.error('[partner-auth] Failed to create customerProfile:', profileError);
-    });
-
+  await prisma.customerProfile.create({ data: { userId: created.id } });
   return created;
 }

@@ -1,5 +1,6 @@
 'use server';
 
+import { deliveryOperationsActive } from '@/lib/delivery-activation';
 import { z } from 'zod';
 import { bookingAttempt,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { getPrisma } from '@/lib/db';
@@ -91,7 +92,7 @@ export type UserRequestListItem = {
 };
 
 export async function createRequestAction(formData: FormData) {
-  if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') throw new Error('Operational booking unavailable. Use the service request form.');
+  if (!deliveryOperationsActive()) throw new Error('Operational booking unavailable. Use the service request form.');
   const requestedPickup = String(formData.get('pickup') ?? '');
   let destination = String(formData.get('dropoff') ?? '');
   const st = String(formData.get('serviceType') ?? 'FOOD').toUpperCase();

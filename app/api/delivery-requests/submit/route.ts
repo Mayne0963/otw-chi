@@ -1,3 +1,4 @@
+import { deliveryOperationsActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { OverageBillingMode, ServiceType } from '@prisma/client';
@@ -44,7 +45,7 @@ const submitSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') {
+  if (!deliveryOperationsActive()) {
     return NextResponse.json(
       { error: 'Service activation pending. No payment or operational booking is available.' },
       { status: 503 },

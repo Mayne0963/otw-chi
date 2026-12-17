@@ -1,3 +1,4 @@
+import { deliveryOperationsActive } from '@/lib/delivery-activation';
 import { bookingAttempt,BookingConflict,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -121,7 +122,7 @@ export async function POST(req: Request) {
 
     // Capture demand separately from operational orders. Never create a delivery,
     // payment intent, wallet debit or dispatch job in lead-only mode.
-    if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') {
+    if (!deliveryOperationsActive()) {
       if (data.isScheduled && (!data.scheduledFor || Date.parse(data.scheduledFor) <= Date.now())) {
         return NextResponse.json({ error: 'Choose a future service date and time.' }, { status: 400 });
       }

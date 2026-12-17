@@ -1,4 +1,6 @@
+import { deliveryOperationsActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { getPrisma } from '@/lib/db';
 import { isAuthorizedPartnerRequest, findOrCreatePartnerCustomer } from '@/lib/partner-auth';
@@ -60,6 +62,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
 
+  if (!deliveryOperationsActive()) {
+    return NextResponse.json(
+      { success: false, error: 'Delivery operations are inactive. No order was created.' },
+      { status: 503 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -79,87 +88,84 @@ export async function POST(req: Request) {
   const prisma = getPrisma();
 
   try {
-    const customer = await findOrCreatePartnerCustomer(prisma, {
-      email: order.customer.email,
-      name: order.customer.name,
-    });
+    const result = await prisma.$transaction(async (tx) => {
+      // Serialize customer provisioning and duplicate delivery attempts for this email.
+      const lockKey = 'otw-partner-customer:' + order.customer.email.trim().toLowerCase();
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text`;
+      const customer = await findOrCreatePartnerCustomer(tx, {
+        email: order.customer.email,
+        name: order.customer.name,
+      });
 
-    // Idempotency: a retry with the same partner order id returns the existing request.
-    const existing = await prisma.deliveryRequest.findFirst({
-      where: { userId: customer.id, idempotencyKey: order.order_id },
-    });
-    if (existing) {
-      return NextResponse.json(
-        {
-          success: true,
-          otw_order_id: existing.id,
-          estimated_delivery_time: existing.scheduledFor?.toISOString(),
-          tracking_url: trackingUrl(existing.id),
+      // Idempotency: a retry with the same partner order id returns the existing request.
+      const existing = await tx.deliveryRequest.findFirst({
+        where: { userId: customer.id, idempotencyKey: order.order_id },
+      });
+      if (existing) return { order: existing, created: false };
+
+      const addr = order.delivery_address;
+      const dropoffAddress = [
+        [addr.street, addr.apartment].filter(Boolean).join(' '),
+        addr.city,
+        `${addr.state} ${addr.zip_code}`,
+      ].join(', ');
+
+      const pickupAddress =
+        process.env.OTW_PARTNER_PICKUP_ADDRESS || "Broski's Kitchen, Fort Wayne, IN";
+
+      const notes = [order.special_instructions, addr.instructions]
+        .map((s) => s?.trim())
+        .filter(Boolean)
+        .join(' — ') || undefined;
+
+      // Fulfillment time: a customer-chosen scheduled delivery day (noon local) when
+      // provided, otherwise ASAP (prep time plus a delivery buffer).
+      let scheduledFor: Date;
+      let isScheduled = false;
+      if (order.scheduled_delivery_date) {
+        scheduledFor = new Date(`${order.scheduled_delivery_date}T12:00:00`);
+        isScheduled = true;
+      } else {
+        const etaMinutes = order.estimated_prep_time + 30;
+        scheduledFor = new Date(Date.now() + etaMinutes * 60_000);
+      }
+
+      const created = await tx.deliveryRequest.create({
+        data: {
+          userId: customer.id,
+          serviceType: 'FOOD',
+          status: 'REQUESTED',
+          pickupAddress,
+          dropoffAddress,
+          notes,
+          restaurantName: "Broski's Kitchen",
+          restaurantWebsite: 'https://broskiskitchen.com',
+          receiptItems: order.items,
+          receiptSubtotalCents: toCents(order.totals.subtotal),
+          deliveryFeeCents: toCents(order.totals.delivery_fee),
+          deliveryFeePaid: true, // Broski's collects payment; OTW runs the last mile.
+          idempotencyKey: order.order_id,
+          estimatedMinutes: order.estimated_prep_time,
+          scheduledFor,
+          isScheduled,
         },
-        { status: 200 },
-      );
-    }
+      });
 
-    const addr = order.delivery_address;
-    const dropoffAddress = [
-      [addr.street, addr.apartment].filter(Boolean).join(' '),
-      addr.city,
-      `${addr.state} ${addr.zip_code}`,
-    ].join(', ');
-
-    const pickupAddress =
-      process.env.OTW_PARTNER_PICKUP_ADDRESS || "Broski's Kitchen, Fort Wayne, IN";
-
-    const notes = [order.special_instructions, addr.instructions]
-      .map((s) => s?.trim())
-      .filter(Boolean)
-      .join(' — ') || undefined;
-
-    // Fulfillment time: a customer-chosen scheduled delivery day (noon local) when
-    // provided, otherwise ASAP (prep time plus a delivery buffer).
-    let scheduledFor: Date;
-    let isScheduled = false;
-    if (order.scheduled_delivery_date) {
-      scheduledFor = new Date(`${order.scheduled_delivery_date}T12:00:00`);
-      isScheduled = true;
-    } else {
-      const etaMinutes = order.estimated_prep_time + 30;
-      scheduledFor = new Date(Date.now() + etaMinutes * 60_000);
-    }
-
-    const created = await prisma.deliveryRequest.create({
-      data: {
-        userId: customer.id,
-        serviceType: 'FOOD',
-        status: 'REQUESTED',
-        pickupAddress,
-        dropoffAddress,
-        notes,
-        restaurantName: "Broski's Kitchen",
-        restaurantWebsite: 'https://broskiskitchen.com',
-        receiptItems: order.items,
-        receiptSubtotalCents: toCents(order.totals.subtotal),
-        deliveryFeeCents: toCents(order.totals.delivery_fee),
-        deliveryFeePaid: true, // Broski's collects payment; OTW runs the last mile.
-        idempotencyKey: order.order_id,
-        estimatedMinutes: order.estimated_prep_time,
-        scheduledFor,
-        isScheduled,
-      },
-    });
+      return { order: created, created: true };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     return NextResponse.json(
       {
         success: true,
-        otw_order_id: created.id,
-        estimated_delivery_time: scheduledFor.toISOString(),
-        tracking_url: trackingUrl(created.id),
+        otw_order_id: result.order.id,
+        estimated_delivery_time: result.order.scheduledFor?.toISOString(),
+        tracking_url: trackingUrl(result.order.id),
       },
-      { status: 201 },
+      { status: result.created ? 201 : 200 },
     );
   } catch (error) {
-    console.error('[partner/orders] Failed to create delivery request:', error);
-    const message = error instanceof Error ? error.message : 'Server error';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
+    console.error('[partner/orders] Failed to create delivery request', code);
+    return NextResponse.json({ success: false, error: 'Could not create delivery request.' }, { status: 500 });
   }
 }
