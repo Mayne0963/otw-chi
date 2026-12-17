@@ -41,6 +41,8 @@ export async function POST(req: Request) {
       select: {
         id: true,
         status: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         userId: true,
         overageCents: true,
         overageMiles: true,
@@ -84,6 +86,9 @@ export async function POST(req: Request) {
         paymentIntentId: request.overagePaymentIntentId,
       });
     }
+
+    const inactiveProgram = deliveryPaymentUnavailable(request);
+    if (inactiveProgram) return inactiveProgram;
 
     const paymentIntent = await ensureOveragePaymentIntentForRequest(request.id);
 

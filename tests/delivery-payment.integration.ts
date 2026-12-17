@@ -111,6 +111,30 @@ describe('request-bound delivery payments', () => {
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { serviceType: 'RIDE', otwTrueBenefitType: 'COMMUTE_RIDE' },
+    { serviceType: 'CONCIERGE', otwTrueBenefitType: 'ROADSIDE_ASSIST' },
+  ] as const)('blocks Stripe and miles collection for inactive $otwTrueBenefitType orders', async (program) => {
+    vi.stubEnv('OTW_PASSENGER_OPERATIONS_ACTIVE', 'false');
+    vi.stubEnv('OTW_ROADSIDE_OPERATIONS_ACTIVE', 'false');
+    const { body, order, user } = await fixture();
+    await db.deliveryRequest.update({
+      where: { id: order.id },
+      data: { ...program, overageMiles: 3, overageCents: 600 },
+    });
+    for (const handler of [checkout, intent, overage]) expect((await handler(post(body))).status).toBe(503);
+    for (const scope of ['DELIVERY_FEE', 'OVERAGE']) expect((await pay(order.id, 12, scope)).status).toBe(503);
+    expect(mocks.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.sessions.retrieve).not.toHaveBeenCalled();
+    expect(mocks.paymentIntents.create).not.toHaveBeenCalled();
+    expect(mocks.paymentIntents.retrieve).not.toHaveBeenCalled();
+    expect(mocks.customers.create).not.toHaveBeenCalled();
+    expect(await db.paymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await db.serviceMilesLedger.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+    expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } }))
+      .toMatchObject({ balanceMiles: 80 });
+  });
+
   it('rejects browser prices and unrelated accounts before Stripe access', async () => {
     const { body, order, session } = await fixture();
     expect((await intent(post({ amountCents: 1 }))).status).toBe(400);
@@ -126,42 +150,50 @@ describe('request-bound delivery payments', () => {
     expect(mocks.paymentIntents.create).not.toHaveBeenCalled();
   });
 
-  it('resumes one checkout and reconciles callback and webhook exactly once', async () => {
-    const { order, body, session } = await fixture();
-    const responses = await Promise.all([checkout(post(body)), checkout(post(body))]);
-    for (const response of responses) expect(await response.json()).toEqual({ url: session.url });
-    expect(new Set(mocks.sessions.create.mock.calls.map((call) => call[1].idempotencyKey)).size).toBe(1);
-    const params = mocks.sessions.create.mock.calls[0][0];
-    expect(params.line_items[0].price_data.unit_amount).toBe(2499);
-    expect(params.success_url).toMatch(/^https:\/\/otw\.example\.invalid\//);
-    const attempts = mocks.sessions.create.mock.calls.length;
-    expect((await checkout(post(body))).status).toBe(200);
-    expect(mocks.sessions.create).toHaveBeenCalledTimes(attempts);
-    expect((await intent(post(body))).status).toBe(409);
-    const check = () => verify(post({ requestId: order.id, sessionId: session.id }));
-    expect(await (await check()).json()).toEqual({ paid: false });
-    const paid = { ...session, status: 'complete', payment_status: 'paid' };
-    for (const mismatch of [{ amount_total: 1 }, { currency: 'eur' }, { client_reference_id: 'other' }]) {
-      mocks.sessions.retrieve.mockResolvedValueOnce({ ...paid, ...mismatch });
-      expect((await check()).status).toBe(409);
-    }
-    expect(await db.paymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
-    vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
-    mocks.sessions.retrieve.mockResolvedValue(paid);
-    expect(await (await check()).json()).toEqual({ paid: true, synced: true, requestId: order.id });
-    const event = { id: 'evt_' + randomUUID(), type: 'checkout.session.completed', data: { object: paid } };
-    mocks.signature.mockReturnValueOnce(
-      Stripe.webhooks.generateTestHeaderString({
-        payload: JSON.stringify(event),
-        secret: process.env.STRIPE_WEBHOOK_SECRET!,
-      }),
-    );
-    expect((await webhook(post(event))).status).toBe(200);
-    expect(mocks.notify).toHaveBeenCalledTimes(1);
-    expect(await db.paymentTransaction.findMany({ where: { orderId: order.id } })).toMatchObject([
-      { amountCents: 2499, stripeReference: session.payment_intent },
-    ]);
-  });
+  it.each(['OTW_DELIVERY_OPERATIONS_ACTIVE', 'OTW_PASSENGER_OPERATIONS_ACTIVE'])(
+    'resumes one checkout and reconciles callback and webhook after disabling %s',
+    async (disabledFlag) => {
+      const { order, body, session } = await fixture();
+      if (disabledFlag === 'OTW_PASSENGER_OPERATIONS_ACTIVE') {
+        vi.stubEnv(disabledFlag, 'true');
+        await db.deliveryRequest.update({ where: { id: order.id }, data: { serviceType: 'RIDE' } });
+      }
+      const responses = await Promise.all([checkout(post(body)), checkout(post(body))]);
+      for (const response of responses) expect(await response.json()).toEqual({ url: session.url });
+      expect(new Set(mocks.sessions.create.mock.calls.map((call) => call[1].idempotencyKey)).size).toBe(1);
+      const params = mocks.sessions.create.mock.calls[0][0];
+      expect(params.line_items[0].price_data.unit_amount).toBe(2499);
+      expect(params.success_url).toMatch(/^https:\/\/otw\.example\.invalid\//);
+      const attempts = mocks.sessions.create.mock.calls.length;
+      expect((await checkout(post(body))).status).toBe(200);
+      expect(mocks.sessions.create).toHaveBeenCalledTimes(attempts);
+      expect((await intent(post(body))).status).toBe(409);
+      const check = () => verify(post({ requestId: order.id, sessionId: session.id }));
+      expect(await (await check()).json()).toEqual({ paid: false });
+      const paid = { ...session, status: 'complete', payment_status: 'paid' };
+      for (const mismatch of [{ amount_total: 1 }, { currency: 'eur' }, { client_reference_id: 'other' }]) {
+        mocks.sessions.retrieve.mockResolvedValueOnce({ ...paid, ...mismatch });
+        expect((await check()).status).toBe(409);
+      }
+      expect(await db.paymentTransaction.count({ where: { orderId: order.id } })).toBe(0);
+      vi.stubEnv(disabledFlag, 'false');
+      expect((await checkout(post(body))).status).toBe(503);
+      mocks.sessions.retrieve.mockResolvedValue(paid);
+      expect(await (await check()).json()).toEqual({ paid: true, synced: true, requestId: order.id });
+      const event = { id: 'evt_' + randomUUID(), type: 'checkout.session.completed', data: { object: paid } };
+      mocks.signature.mockReturnValueOnce(
+        Stripe.webhooks.generateTestHeaderString({
+          payload: JSON.stringify(event),
+          secret: process.env.STRIPE_WEBHOOK_SECRET!,
+        }),
+      );
+      expect((await webhook(post(event))).status).toBe(200);
+      expect(mocks.notify).toHaveBeenCalledTimes(1);
+      expect(await db.paymentTransaction.findMany({ where: { orderId: order.id } })).toMatchObject([
+        { amountCents: 2499, stripeReference: session.payment_intent },
+      ]);
+    },
+  );
 
   it('redeems one full discount atomically and leaves outstanding overage due', async () => {
     const { order, body } = await fixture();

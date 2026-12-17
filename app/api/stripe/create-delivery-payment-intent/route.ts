@@ -43,6 +43,8 @@ export async function POST(req: Request) {
       select: {
         id: true,
         status: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         userId: true,
         deliveryFeeCents: true,
         deliveryFeePaid: true,
@@ -74,6 +76,9 @@ export async function POST(req: Request) {
         paymentIntentId: request.deliveryPaymentIntentId,
       });
     }
+
+    const inactiveProgram = deliveryPaymentUnavailable(request);
+    if (inactiveProgram) return inactiveProgram;
 
     const amountCents = Number.isFinite(request.deliveryFeeCents)
       ? Math.max(0, Math.round(Number(request.deliveryFeeCents)))

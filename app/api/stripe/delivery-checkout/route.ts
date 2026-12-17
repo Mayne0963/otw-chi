@@ -67,6 +67,8 @@ export async function POST(req: Request) {
         id: true,
         userId: true,
         status: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         deliveryFeeCents: true,
         deliveryFeePaid: true,
         deliveryPaymentIntentId: true,
@@ -86,6 +88,9 @@ export async function POST(req: Request) {
     if (deliveryRequest.deliveryFeePaid) {
       return NextResponse.json({ alreadyPaid: true, url: requestUrl });
     }
+    const inactiveProgram = deliveryPaymentUnavailable(deliveryRequest);
+    if (inactiveProgram) return inactiveProgram;
+
     const baseTotal = deliveryRequest.deliveryFeeCents;
     if (
       deliveryRequest.status === 'CANCELED' ||

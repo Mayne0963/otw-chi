@@ -1,4 +1,4 @@
-import { deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
+import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { checkBooking } from './booking-replay';
 import { bookingLocations, type BookingRoad } from './booking-route';
@@ -125,6 +125,7 @@ export async function ensureOveragePaymentIntentForRequest(
     throw new Error('Request is not eligible for instant overage payment');
   }
 
+  if (!deliveryCollectionActive(request)) throw new Error('Delivery payments are not active');
   const stripe = getStripe();
 
   if (request.overagePaymentIntentId) {

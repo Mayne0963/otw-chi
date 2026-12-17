@@ -1,3 +1,4 @@
+import { deliveryCollectionActive } from './delivery-activation';
 import { OverageBillingMode } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
@@ -39,13 +40,14 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
   deliveryRequestId: string,
 ): Promise<DeliveryFeePaymentIntentResult> {
   const prisma = getPrisma();
-  const stripe = getStripe();
 
   const request = await prisma.deliveryRequest.findUnique({
     where: { id: deliveryRequestId },
     select: {
       id: true,
       userId: true,
+      serviceType: true,
+      otwTrueBenefitType: true,
       deliveryFeeCents: true,
       deliveryFeePaid: true,
       deliveryPaymentIntentId: true,
@@ -95,6 +97,9 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
       clientSecret: null,
     };
   }
+
+  if (!deliveryCollectionActive(request)) throw new Error('Delivery payments are not active');
+  const stripe = getStripe();
 
   const previous = request.deliveryPaymentIntentId;
   if (previous) {

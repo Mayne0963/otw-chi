@@ -17,8 +17,15 @@ export function deliveryProgramActive(serviceType: string, benefitType?: string 
   return true;
 }
 
-export function deliveryPaymentUnavailable() {
-  if (deliveryOperationsActive()) return null;
+export type DeliveryProgramRequest = { serviceType: string; otwTrueBenefitType?: string | null };
+
+export function deliveryCollectionActive(request?: DeliveryProgramRequest): boolean {
+  return deliveryOperationsActive() &&
+    (!request || deliveryProgramActive(request.serviceType, request.otwTrueBenefitType));
+}
+
+export function deliveryPaymentUnavailable(request?: DeliveryProgramRequest) {
+  if (deliveryCollectionActive(request)) return null;
   return NextResponse.json(
     { error: 'Delivery payments are not active. No payment has been started.' },
     { status: 503 },

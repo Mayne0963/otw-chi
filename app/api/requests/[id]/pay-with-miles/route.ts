@@ -1,5 +1,5 @@
 import { resolveDeliveryFeeMilesRequired } from '@/lib/delivery-fee-settlement';
-import { deliveryPaymentUnavailable } from '@/lib/delivery-activation';
+import { deliveryCollectionActive, deliveryPaymentUnavailable } from '@/lib/delivery-activation';
 import { releaseCardAttempt } from '@/lib/release-card-attempt';
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
@@ -48,6 +48,8 @@ export async function POST(req: Request, { params }: RouteParams) {
             id: true,
             userId: true,
             status: true,
+            serviceType: true,
+            otwTrueBenefitType: true,
             deliveryCheckoutSessionId: true,
             deliveryPaymentIntentId: true,
             overagePaymentIntentId: true,
@@ -87,6 +89,9 @@ export async function POST(req: Request, { params }: RouteParams) {
         if (request.status === 'CANCELED') return { error: 'Request canceled', status: 409 as const };
         if (delivery ? request.deliveryFeePaid : request.overageStatus === OverageStatus.PAID) {
           return { alreadyPaid: true as const };
+        }
+        if (!deliveryCollectionActive(request)) {
+          return { error: 'Delivery payments are not active. No payment has been started.', status: 503 as const };
         }
         const requiresDeliveryFeePayment = shouldRequireDeliveryFeePayment({
           deliveryFeeCents: request.deliveryFeeCents,
