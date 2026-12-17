@@ -1,6 +1,7 @@
 'use server';
 
 // PrismaClient is not imported here; getPrisma() from '@/lib/db' provides the client instance
+import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive, deliveryOperationsActive } from '@/lib/delivery-activation';
 import type { Prisma } from '@prisma/client';
 import { DeliveryRequestStatus } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
@@ -45,6 +46,7 @@ type AcceptJobResult =
     };
 
 export async function getAvailableJobs() {
+  if (!deliveryOperationsActive()) return [];
   const user = await getCurrentUser();
   if (!user || (user.role !== 'DRIVER' && user.role !== 'ADMIN')) return [];
 
@@ -106,6 +108,7 @@ export async function getAvailableJobs() {
       pickupAddress: true,
       dropoffAddress: true,
       serviceType: true,
+      otwTrueBenefitType: true,
       createdAt: true,
       paymentRequired: true,
       deliveryFeePaid: true,
@@ -121,7 +124,7 @@ export async function getAvailableJobs() {
     },
   });
 
-  return jobs;
+  return jobs.filter(deliveryDispatchActive);
 }
 
 export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
@@ -152,6 +155,8 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
     select: {
       id: true,
       status: true,
+      serviceType: true,
+      otwTrueBenefitType: true,
       paymentRequired: true,
       deliveryFeePaid: true,
       deliveryFeeCents: true,
@@ -170,6 +175,9 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
       code: 'UNAVAILABLE',
       error: 'Job is no longer available',
     };
+  }
+  if (!deliveryDispatchActive(job)) {
+    return { ok: false, code: 'NOT_DISPATCHABLE', error: DELIVERY_DISPATCH_INACTIVE };
   }
   if (isDispatchBlockedByPayment(job)) {
     return {
@@ -226,8 +234,8 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
   let updatedRequestId = requestId;
   try {
     const updated = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const assigned = await tx.deliveryRequest.update({
-        where: { id: requestId },
+      const assignment = await tx.deliveryRequest.updateMany({
+        where: { id: requestId, status: 'REQUESTED', assignedDriverId: null },
         data: {
           status: 'ASSIGNED',
           assignedDriverId: driverProfile.id,
@@ -235,6 +243,9 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
           chatClosedAt: null,
         },
       });
+
+      if (assignment.count !== 1) return null;
+      const assigned = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
 
       await createSystemRequestMessage(tx, {
         deliveryRequestId: assigned.id,
@@ -246,6 +257,7 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
       return assigned;
     });
 
+    if (!updated) return { ok: false, code: 'ALREADY_ASSIGNED', error: 'Job is no longer available' };
     updatedRequestId = updated.id;
   } catch (error) {
     console.error('[acceptJob] Failed to assign job:', error);
@@ -312,16 +324,8 @@ export async function updateJobStatus(requestId: string, status: DeliveryRequest
     return updated;
   }
 
-  const updated = await prisma.deliveryRequest.update({
-    where: { id: requestId },
-    data: {
-      status: status,
-    },
-  });
-
-  revalidatePath('/driver/jobs');
-  revalidatePath(`/driver/jobs/${requestId}`);
-  return updated;
+  if (status === 'DELIVERED' && job.status === 'DELIVERED') return job;
+  throw new Error('Unsupported driver status transition');
 }
 
 export async function updateJobStatusAction(formData: FormData) {

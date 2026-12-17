@@ -1,5 +1,6 @@
 export const runtime = 'nodejs';
 
+import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
@@ -34,6 +35,10 @@ export async function POST(req: Request) {
         select: {
           id: true,
           userId: true,
+          status: true,
+          assignedDriverId: true,
+          serviceType: true,
+          otwTrueBenefitType: true,
           paymentRequired: true,
           deliveryFeePaid: true,
           deliveryFeeCents: true,
@@ -51,6 +56,18 @@ export async function POST(req: Request) {
 
     if (!request) {
       return NextResponse.json({ success: false, error: 'Request not found' }, { status: 404 });
+    }
+    if (!driverProfile) {
+      return NextResponse.json({ success: false, error: 'Driver not found' }, { status: 404 });
+    }
+    if (user.role !== 'ADMIN' && user.id !== driverProfile.userId) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
+    if (!deliveryDispatchActive(request)) {
+      return NextResponse.json({ success: false, error: DELIVERY_DISPATCH_INACTIVE }, { status: 503 });
+    }
+    if (request.status !== 'REQUESTED' || request.assignedDriverId) {
+      return NextResponse.json({ success: false, error: 'Request is no longer available' }, { status: 409 });
     }
     if (isDispatchBlockedByPayment(request)) {
       return NextResponse.json(
@@ -74,9 +91,6 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    if (!driverProfile) {
-      return NextResponse.json({ success: false, error: 'Driver not found' }, { status: 404 });
-    }
     if (request.userId === driverProfile.userId) {
       return NextResponse.json(
         { success: false, error: 'Drivers cannot accept their own requests' },
@@ -99,8 +113,8 @@ export async function POST(req: Request) {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      const assigned = await tx.deliveryRequest.update({
-        where: { id: request.id },
+      const assignment = await tx.deliveryRequest.updateMany({
+        where: { id: request.id, status: 'REQUESTED', assignedDriverId: null },
         data: {
           assignedDriverId: driverProfile.id,
           status: 'ASSIGNED',
@@ -108,6 +122,9 @@ export async function POST(req: Request) {
           chatClosedAt: null,
         },
       });
+
+      if (assignment.count !== 1) return null;
+      const assigned = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: request.id } });
 
       await tx.driverAssignment.create({
         data: { deliveryRequestId: request.id, driverId: driverProfile.id },
@@ -122,6 +139,7 @@ export async function POST(req: Request) {
 
       return assigned;
     });
+    if (!updated) return NextResponse.json({ success: false, error: 'Request is no longer available' }, { status: 409 });
     return NextResponse.json({ success: true, request: updated });
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Server error';

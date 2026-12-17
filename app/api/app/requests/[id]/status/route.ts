@@ -1,7 +1,8 @@
 export const runtime = 'nodejs';
 
 import { NextResponse, NextRequest } from 'next/server';
-import { DeliveryRequestStatus, Role } from '@prisma/client';
+import { DeliveryRequestStatus } from '@prisma/client';
+import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   try {
     const prisma = getPrisma();
     const actor = await getCurrentUser();
+    if (!actor) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     const { id } = await ctx.params;
     const body = await req.json();
     const nextStatus = String(body?.status || '').toUpperCase();
@@ -47,6 +49,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         userId: true,
         assignedDriverId: true,
         status: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         paymentRequired: true,
         deliveryFeePaid: true,
         deliveryFeeCents: true,
@@ -69,8 +73,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const from = request.status as DeliveryRequestStatus;
     const to = nextStatus as DeliveryRequestStatus;
+    const ownerTransition = actor.id === request.userId &&
+      (to === DeliveryRequestStatus.REQUESTED || to === DeliveryRequestStatus.CANCELED);
+    const driverTransition = actor.role === 'DRIVER' && actor.id === request.assignedDriver?.userId &&
+      ([DeliveryRequestStatus.ASSIGNED, DeliveryRequestStatus.PICKED_UP,
+        DeliveryRequestStatus.EN_ROUTE, DeliveryRequestStatus.DELIVERED] as DeliveryRequestStatus[]).includes(to);
+    if (actor.role !== 'ADMIN' && !ownerTransition && !driverTransition) {
+      return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+    }
     if (!canTransition(from, to)) {
       return NextResponse.json({ success: false, error: `Invalid transition ${from} -> ${to}` }, { status: 400 });
+    }
+    if ((to === DeliveryRequestStatus.REQUESTED || to === DeliveryRequestStatus.ASSIGNED ||
+        to === DeliveryRequestStatus.PICKED_UP) && !deliveryDispatchActive(request)) {
+      return NextResponse.json({ success: false, error: DELIVERY_DISPATCH_INACTIVE }, { status: 503 });
     }
     if (to === DeliveryRequestStatus.ASSIGNED && !request.assignedDriverId) {
       return NextResponse.json(
@@ -119,49 +135,39 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
 
     const now = new Date();
-    const updated = await prisma.deliveryRequest.update({
-      where: { id },
-      data: {
-        status: to,
-        ...(to === DeliveryRequestStatus.ASSIGNED
-          ? {
-              chatEnabled: true,
-              chatClosedAt: null,
-            }
-          : {}),
-        ...(to === DeliveryRequestStatus.DELIVERED || to === DeliveryRequestStatus.CANCELED
-          ? {
-              chatEnabled: false,
-              chatClosedAt: request.chatClosedAt ?? now,
-            }
-          : {}),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const transition = await tx.deliveryRequest.updateMany({
+        where: { id, status: from, assignedDriverId: request.assignedDriverId },
+        data: {
+          status: to,
+          ...(to === DeliveryRequestStatus.ASSIGNED ? { chatEnabled: true, chatClosedAt: null } : {}),
+          ...(to === DeliveryRequestStatus.DELIVERED || to === DeliveryRequestStatus.CANCELED
+            ? { chatEnabled: false, chatClosedAt: request.chatClosedAt ?? now }
+            : {}),
+        },
+      });
+      if (transition.count !== 1) return null;
+
+      if (to === DeliveryRequestStatus.ASSIGNED) {
+        await createSystemRequestMessage(tx, {
+          deliveryRequestId: request.id,
+          senderUserId: actor.id,
+          senderRole: actor.role,
+          messageText: DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,
+        });
+      }
+      if ((to === DeliveryRequestStatus.DELIVERED || to === DeliveryRequestStatus.CANCELED) && !request.chatClosedAt) {
+        await createSystemRequestMessage(tx, {
+          deliveryRequestId: request.id,
+          senderUserId: actor.id,
+          senderRole: actor.role,
+          messageText: DELIVERED_CHAT_CLOSED_MESSAGE,
+        });
+      }
+      return tx.deliveryRequest.findUniqueOrThrow({ where: { id } });
     });
-
-    if (to === DeliveryRequestStatus.ASSIGNED && actor) {
-      await createSystemRequestMessage(prisma, {
-        deliveryRequestId: request.id,
-        senderUserId: actor.id,
-        senderRole: actor.role,
-        messageText: DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,
-      });
-    }
-
-    if (
-      (to === DeliveryRequestStatus.DELIVERED || to === DeliveryRequestStatus.CANCELED) &&
-      !request.chatClosedAt
-    ) {
-      const fallbackSenderUserId = request.assignedDriver?.userId ?? request.userId;
-      const senderUserId = actor?.id ?? fallbackSenderUserId;
-      const senderRole = actor?.role
-        ?? (request.assignedDriver?.userId === senderUserId ? Role.DRIVER : Role.CUSTOMER);
-
-      await createSystemRequestMessage(prisma, {
-        deliveryRequestId: request.id,
-        senderUserId,
-        senderRole,
-        messageText: DELIVERED_CHAT_CLOSED_MESSAGE,
-      });
+    if (!updated) {
+      return NextResponse.json({ success: false, error: 'Request changed. Refresh and try again.' }, { status: 409 });
     }
 
     return NextResponse.json({ success: true, request: updated });

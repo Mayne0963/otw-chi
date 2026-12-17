@@ -48,3 +48,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Inactive passenger and roadside intake | Staging verified | Protected 0429657 Preview recorded separate pending leads, replayed duplicates, rejected native draft creation and created zero orders, payments or wallets. Member quote and submit boundaries verified locally. Existing-order payment and dispatch review pending. |
 | Collection on existing orders for inactive programs | Tested | Isolated PostgreSQL and signed Stripe fixtures covered no new card or mile collection, and reconciliation after passenger deactivation. Previously issued provider links require separate shutdown handling. |
+| Dispatch authorization and inactive existing orders | Tested | Isolated tests cover blocked assignment and pickup, in-progress continuation, actor authorization and one winner per concurrent order acceptance. |

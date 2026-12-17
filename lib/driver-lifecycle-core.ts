@@ -1,3 +1,4 @@
+import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
 import { DeliveryRequestStatus, DriverEarningStatus, Role } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { calculateDriverPayCents } from './driver-pay';
@@ -23,6 +24,9 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
       select: {
         id: true,
         status: true,
+        assignedDriverId: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         quoteBreakdown: true,
         userId: true,
         paymentRequired: true,
@@ -41,9 +45,10 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
 
     if (!request) throw new Error('Request not found');
     if (!driverProfile) throw new Error('Driver not found');
-    if (request.status !== DeliveryRequestStatus.REQUESTED) {
+    if (request.status !== DeliveryRequestStatus.REQUESTED || request.assignedDriverId) {
       throw new Error('Request is not available for acceptance');
     }
+    if (!deliveryDispatchActive(request)) throw new Error(DELIVERY_DISPATCH_INACTIVE);
     if (isDispatchBlockedByPayment(request)) {
       throw new Error(DISPATCH_PAYMENT_REQUIRED_ERROR);
     }
@@ -90,8 +95,8 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
       }
     }
 
-    const updatedRequest = await tx.deliveryRequest.update({
-      where: { id: requestId },
+    const assignment = await tx.deliveryRequest.updateMany({
+      where: { id: requestId, status: DeliveryRequestStatus.REQUESTED, assignedDriverId: null },
       data: {
         status: DeliveryRequestStatus.ASSIGNED,
         assignedDriverId: driverId,
@@ -100,6 +105,9 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
         chatClosedAt: null,
       },
     });
+
+    if (assignment.count !== 1) throw new Error('Request is not available for acceptance');
+    const updatedRequest = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
 
     await createSystemRequestMessage(tx, {
       deliveryRequestId: updatedRequest.id,
@@ -143,6 +151,7 @@ export async function markDriverArrived(requestId: string, driverId: string, cli
     if (!request) throw new Error('Request not found');
     if (request.assignedDriverId !== driverId) throw new Error('Not assigned to this driver');
     if (request.status !== DeliveryRequestStatus.ASSIGNED) throw new Error('Request is not in assigned state');
+    if (!deliveryDispatchActive(request)) throw new Error(DELIVERY_DISPATCH_INACTIVE);
     if (request.arrivedAt) throw new Error('Driver already marked arrived');
 
     const now = new Date();

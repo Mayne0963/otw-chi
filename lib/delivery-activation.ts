@@ -19,6 +19,12 @@ export function deliveryProgramActive(serviceType: string, benefitType?: string 
 
 export type DeliveryProgramRequest = { serviceType: string; otwTrueBenefitType?: string | null };
 
+export function deliveryDispatchActive(request: DeliveryProgramRequest): boolean {
+  return deliveryOperationsActive() && deliveryProgramActive(request.serviceType, request.otwTrueBenefitType);
+}
+
+export const DELIVERY_DISPATCH_INACTIVE = 'Dispatch is not active for this service.';
+
 export function deliveryCollectionActive(request?: DeliveryProgramRequest): boolean {
   return deliveryOperationsActive() &&
     (!request || deliveryProgramActive(request.serviceType, request.otwTrueBenefitType));
