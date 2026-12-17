@@ -21,9 +21,10 @@ type RequesterDefaults = {
 type BusinessPlansGridProps = {
   plans: BusinessPlan[];
   requesterDefaults?: RequesterDefaults;
+  invoiceRequestsAvailable?: boolean;
 };
 
-export default function BusinessPlansGrid({ plans, requesterDefaults }: BusinessPlansGridProps) {
+export default function BusinessPlansGrid({ plans, requesterDefaults, invoiceRequestsAvailable = true }: BusinessPlansGridProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -78,14 +79,14 @@ export default function BusinessPlansGrid({ plans, requesterDefaults }: Business
                   ) : null}
                 </ul>
 
-                <BusinessMembershipInvoiceRequestDialog
+                {invoiceRequestsAvailable ? <BusinessMembershipInvoiceRequestDialog
                   plan={{
                     id: plan.id ?? null,
                     name: plan.name,
                     price: plan.price,
                   }}
                   requesterDefaults={requesterDefaults}
-                />
+                /> : <p className="mt-auto text-sm text-white/70">Invoice requests are temporarily unavailable.</p>}
               </div>
             </OtwCard>
           );

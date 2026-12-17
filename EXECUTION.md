@@ -151,3 +151,8 @@ Verified the separate protected Preview dpl_DSGmkYoHmkHU7QVr5Aud5YJRGci2 for 72f
 Added a build guard rejecting Vercel Production builds whose Git source is the dedicated staging branch. The check applies during builds of this revision and subsequent revisions carrying the guard. Existing deployments and dashboard actions that reassign aliases still require access controls and an operator check. A release must come through the reviewed production workflow.
 
 The staging branch guard passed 179 unit tests and an isolated production-style build. Running the real prebuild validator with the staging branch and Production target exited with the intended rejection.
+
+## Live pricing incident
+Live /pricing streamed error 1747314788. Vercel logs for dpl_3tSw4aNZXgUR4pjNdzrzSZK3SZdf matched Prisma P2021, with public.MembershipPlan missing from the deployment's database. The previous rollback candidate dpl_3DkXu6oyUdRhbi11HuMqHBN9zpaN also rendered an error and logged the same missing table. A read-only catalog query confirmed public.MembershipPlan, public.User and migration history exist in the designated Neon production neondb. Investigate the deployment's effective runtime database binding before considering a migration or rebinding. The founder requested keeping the live deployment in place.
+
+Pricing now renders the published catalog and one-time delivery content if the membership query fails. Consumer checkout and business invoice requests are disabled in that state. Missing profile prefill no longer prevents pricing or configured checkout. Verified the rendered missing-table and failed-profile paths, 181 passing units, scoped lint and typecheck. Published the fix on the development branch for Preview verification.
