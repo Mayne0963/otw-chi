@@ -9,6 +9,7 @@ import { getPrisma } from '@/lib/db';
 import { constructStripeEvent, getStripe } from '@/lib/stripe';
 import { settleDeliveryCheckout } from '@/lib/delivery-checkout';
 import { activateMembershipInTransaction } from '@/lib/membership-activation';
+import { recordStripeRefund } from '@/lib/stripe-refund-ledger';
 import { evaluateDeliveryRequestLock } from '@/lib/refunds/lock';
 import { sendZapierWebhook } from '@/lib/services/zapier';
 
@@ -690,6 +691,8 @@ async function applyEvent(
           },
         });
       }
+    } else if (event.type === 'refund.created' || event.type === 'refund.updated' || event.type === 'refund.failed') {
+      await recordStripeRefund(prisma, event);
     } else if (event.type === 'charge.refunded') {
       const charge = event.data.object as Stripe.Charge;
       const deliveryRequestId = charge.metadata.deliveryRequestId;

@@ -94,6 +94,80 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
+describe('Stripe refund evidence', () => {
+  function refund(status = 'succeeded') {
+    return {
+      id: 're_' + randomUUID(),
+      object: 'refund',
+      amount: 350,
+      currency: 'usd',
+      charge: 'ch_' + randomUUID(),
+      payment_intent: 'pi_' + randomUUID(),
+      balance_transaction: status === 'succeeded' ? 'txn_' + randomUUID() : null,
+      created: 1797500000,
+      status,
+    };
+  }
+
+  function refundEvent(type: string, object: ReturnType<typeof refund>, offset = 0) {
+    return { ...event(type, object), created: object.created + offset, livemode: false };
+  }
+
+  it('records each partial refund once despite concurrent deliveries and distinct event IDs', async () => {
+    const first = refund();
+    const second = {
+      ...refund(), amount: 125, charge: first.charge, payment_intent: first.payment_intent,
+    };
+    const created = refundEvent('refund.created', first);
+    const updated = refundEvent('refund.updated', first, 1);
+    const results = await Promise.all([
+      deliver(created), deliver(created), deliver(updated), deliver(refundEvent('refund.created', second)),
+    ]);
+    expect(results).toEqual([200, 200, 200, 200]);
+    const rows = await db.stripeRefund.findMany({ where: { chargeId: first.charge } });
+    expect(rows).toHaveLength(2);
+    expect(rows.reduce((sum, row) => sum + row.amountMinor, 0)).toBe(475);
+    expect(rows.every(row => row.status === 'succeeded' && row.paymentIntentId === first.payment_intent)).toBe(true);
+    expect(rows.find(row => row.stripeRefundId === first.id)?.lastStripeEventId).toBe(updated.id);
+  });
+
+  it('keeps failed refunds out of successful evidence regardless of replay order', async () => {
+    const pending = refund('pending');
+    const succeeded = { ...pending, status: 'succeeded', balance_transaction: 'txn_' + randomUUID() };
+    const failed = { ...succeeded, status: 'failed', failure_balance_transaction: 'txn_' + randomUUID() };
+    expect(await deliver(refundEvent('refund.created', pending))).toBe(200);
+    expect(await deliver(refundEvent('refund.updated', succeeded, 1))).toBe(200);
+    expect(await deliver(refundEvent('refund.failed', failed, 1))).toBe(200);
+    expect(await deliver(refundEvent('refund.updated', succeeded, 2))).toBe(200);
+    expect(await deliver(refundEvent('refund.created', pending))).toBe(200);
+    expect(await db.stripeRefund.findFirst({ where: { stripeRefundId: pending.id } })).toMatchObject({
+      status: 'failed',
+      balanceTransactionId: succeeded.balance_transaction,
+      failureBalanceTransactionId: failed.failure_balance_transaction,
+    });
+  });
+
+  it('isolates account and mode and rolls back conflicting evidence with its event receipt', async () => {
+    const data = refund();
+    expect(await deliver(refundEvent('refund.created', data))).toBe(200);
+    const account = 'acct_' + randomUUID();
+    const connected = { ...refundEvent('refund.created', { ...data, currency: 'jpy' }), account };
+    const live = { ...refundEvent('refund.created', data), livemode: true };
+    expect(await deliver(connected)).toBe(200);
+    expect(await deliver(live)).toBe(200);
+    const conflict = refundEvent('refund.updated', { ...data, amount: 99 }, 2);
+    expect(await deliver(conflict)).toBe(500);
+    expect(await db.stripeWebhookEvent.findUnique({ where: { stripeEventId: conflict.id } })).toBeNull();
+    const rows = await db.stripeRefund.findMany({ where: { stripeRefundId: data.id } });
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stripeAccountId: 'platform', livemode: false, currency: 'usd', amountMinor: 350 }),
+      expect.objectContaining({ stripeAccountId: account, livemode: false, currency: 'jpy', amountMinor: 350 }),
+      expect.objectContaining({ stripeAccountId: 'platform', livemode: true, currency: 'usd', amountMinor: 350 }),
+    ]));
+  });
+});
+
 describe('signed Stripe events on PostgreSQL', () => {
   it('rejects an invalid signature without reads from Stripe or recording the event', async () => {
     const input = event('invoice.payment_succeeded', { subscription: 'sub_invalid' });

@@ -773,6 +773,27 @@ model PaymentTransaction {
   @@index([orderId])
 }
 
+model StripeRefund {
+  stripeAccountId             String
+  livemode                    Boolean
+  stripeRefundId              String
+  chargeId                    String?
+  paymentIntentId             String?
+  amountMinor                 Int
+  currency                    String
+  status                      String
+  balanceTransactionId        String?
+  failureBalanceTransactionId String?
+  stripeCreatedAt             DateTime
+  lastStripeEventAt           DateTime
+  lastStripeEventId           String
+
+  @@id([stripeAccountId, livemode, stripeRefundId])
+  @@index([paymentIntentId])
+  @@index([chargeId])
+  @@index([stripeAccountId, livemode, currency, status, stripeCreatedAt], map: "StripeRefund_reporting_idx")
+}
+
 model NIPLedger {
   id        String   @id @default(cuid())
   userId    String

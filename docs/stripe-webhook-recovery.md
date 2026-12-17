@@ -11,6 +11,14 @@ New event receipts and financial writes commit together. A receipt indicates han
 
 A new Stripe payment reference identifies an invoice, payment intent, or a checkout session without a payment intent. Check amount, USD currency, order, customer and provider payment status against the source. Invoice amounts are gross invoice activity. Reconcile refunds, discounts, credits, out-of-band settlement, fees and payout timing separately before reporting cash. A membership invoice uses the unique ledger marker stripe_invoice:<invoice ID>:ROLL_IN and, for a positive grant, ADD_MONTHLY. Reconcile all wallet entries including EXPIRE and spending. Check unlimited plans separately.
 
+## Refund evidence
+
+After applying migration 20261217000200_stripe_refund_ledger in the reviewed environment, subscribe the Stripe webhook endpoint to refund.created, refund.updated and refund.failed. Keep its existing charge.refunded subscription for delivery receipt audits. Configure the sandbox endpoint first and verify invalid signatures, distinct partial refunds on one charge, same-event retry, concurrent distinct-event retry and later refund failure. Confirm one row per refund reference and compare the amount, currency and status to Stripe.
+
+StripeRefund keys include account, mode and refund ID. Amounts are stored in minor currency units. Scope queries to the intended account, mode and currency. Use balance transaction references for payout reconciliation and reporting dates. The refund creation timestamp reflects when Stripe created the refund. The ledger contains only events received by this handler. Before publishing any net collections figure, reconcile historical refunds and any gaps against Stripe, cover refunds without a matched payment record, and resolve timing and other adjustment differences. The cumulative charge.refunded receipt audit stays available for delivery investigations.
+
+On rollback keep StripeRefund and record the cutover time. Reconcile missed events by refund ID against Stripe after restoring a compatible handler. Provider replays in production and historical backfills require separate authorization.
+
 ## Historical review
 Legacy event rows with null processedAt may include failures or successful processing. Legacy transactions have null stripeReference. Count the backlog without disclosing customers.
 
