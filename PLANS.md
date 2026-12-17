@@ -19,3 +19,5 @@ Before staging smoke tests, resolve the URL to its Vercel deployment and confirm
 Before promoting a pricing recovery release, verify the candidate database endpoint and required public tables with the read-only verifier in docs/pricing-incident-recovery.md. Verify rendered HTML in addition to status codes.
 
 For passenger and roadside activation, verify all booking paths, existing-order payment behavior and dispatch enforce each program control. Exercise lead capture without charges, operational records, confirmed fares or dispatch. Activate only after explicit owner authorization.
+
+Command financial reporting acceptance — prove collected amounts against provider payment evidence, reconcile refunds by stable provider reference, and keep signed contracts, forecasts, billed charges and completed delivery estimates distinct. Test repeated and partial refunds, reporting windows, currency and external payment coverage before showing a consolidated collection or profit total.
