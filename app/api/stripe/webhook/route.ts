@@ -48,7 +48,8 @@ export async function POST(req: Request) {
     if (previous) return new NextResponse(null, { status: 200 });
     const context = await prepareSubscription(event);
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const maxAttempts = 5;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const notification = await db.$transaction(async tx => {
           const receipt = await tx.stripeWebhookEvent.createMany({
@@ -67,13 +68,18 @@ export async function POST(req: Request) {
         }
         return new NextResponse(null, { status: 200 });
       } catch (error) {
-        if (attempt < 2 && error instanceof Prisma.PrismaClientKnownRequestError &&
-            (error.code === 'P2034' || error.code === 'P2002')) continue;
+        if (attempt + 1 < maxAttempts && error instanceof Prisma.PrismaClientKnownRequestError &&
+            (error.code === 'P2034' || error.code === 'P2002')) {
+          // Give competing transactions time to commit before obtaining a fresh snapshot.
+          await new Promise((resolve) => setTimeout(resolve, 15 * 2 ** attempt + Math.random() * 15));
+          continue;
+        }
         throw error;
       }
     }
-  } catch {
-    console.error('Webhook processing failed', event.id, event.type);
+  } catch (error) {
+    const prismaCode = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
+    console.error('Webhook processing failed', event.id, event.type, prismaCode);
   }
   return new NextResponse('Webhook handler failed', { status: 500 });
 }

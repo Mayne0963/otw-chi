@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
+import { Prisma } from '@prisma/client';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from './postgres';
 import { GET as sync, POST as refresh } from '@/app/api/billing/sync/route';
@@ -15,10 +16,17 @@ const { retrieve, notify, signature, session, checkout, customers, subscriptions
   signature: vi.fn(),
 }));
 let failPaymentWrite = false;
+let paymentWriteConflicts = 0;
 const client = db.$extends({
   query: {
     paymentTransaction: {
       async createMany({ args, query }) {
+        if (paymentWriteConflicts > 0) {
+          paymentWriteConflicts--;
+          throw new Prisma.PrismaClientKnownRequestError('Synthetic serialization conflict', {
+            code: 'P2034', clientVersion: 'test',
+          });
+        }
         if (failPaymentWrite) throw new Error('Synthetic database failure');
         return query(args);
       },
@@ -79,6 +87,7 @@ async function fixture() {
 beforeEach(() => {
   vi.resetAllMocks();
   failPaymentWrite = false;
+  paymentWriteConflicts = 0;
   notify.mockResolvedValue(true);
 });
 afterAll(async () => {
@@ -116,6 +125,18 @@ describe('signed Stripe events on PostgreSQL', () => {
     expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } })).toMatchObject({
       balanceMiles: 60,
     });
+  });
+
+  it('retries bounded serialization conflicts without duplicating payments or miles', async () => {
+    const { user, invoice } = await fixture();
+    const input = event('invoice.paid', invoice);
+    paymentWriteConflicts = 3;
+    expect(await deliver(input)).toBe(200);
+    expect(paymentWriteConflicts).toBe(0);
+    expect(retrieve).toHaveBeenCalledTimes(1);
+    expect(await db.stripeWebhookEvent.count({ where: { stripeEventId: input.id } })).toBe(1);
+    expect(await db.paymentTransaction.count({ where: { userId: user.id } })).toBe(1);
+    expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } })).toMatchObject({ balanceMiles: 60 });
   });
 
   it('reconciles concurrent deliveries, different event IDs, and renewal rollover', async () => {
