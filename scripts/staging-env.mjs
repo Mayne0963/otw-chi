@@ -51,7 +51,7 @@ export function stagingEnvironmentErrors(env) {
     errors.push('OTW_DELIVERY_OPERATIONS_ACTIVE must be explicitly disabled for staging.');
   }
 
-  for (const key of ['OTW_PASSENGER_OPERATIONS_ACTIVE', 'OTW_ROADSIDE_OPERATIONS_ACTIVE']) {
+  for (const key of ['OTW_PASSENGER_OPERATIONS_ACTIVE', 'OTW_ROADSIDE_OPERATIONS_ACTIVE', 'OTW_STRIPE_DRIVER_PAYOUTS_ACTIVE']) {
     if (env[key] === 'true') errors.push(`${key} must be disabled in hosted staging.`);
   }
 

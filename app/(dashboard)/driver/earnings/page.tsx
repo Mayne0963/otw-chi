@@ -82,7 +82,7 @@ export default async function DriverEarningsPage() {
           <form action={requestPayoutAction} className="mt-2 flex gap-2">
             <Button variant="outline" disabled={hasProcessingPayout || availableTotal <= 0}>Request Payout</Button>
           </form>
-          {activeProcessingPayout && (
+          {activeProcessingPayout?.payoutMethod === 'manual' && (
             <form action={cancelPayoutRequestAction} className="mt-2 flex gap-2">
               <input type="hidden" name="payoutId" value={activeProcessingPayout.id} />
               <Button variant="outline" className="w-full" type="submit">

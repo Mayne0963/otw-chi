@@ -3,6 +3,7 @@
 // PrismaClient is not imported here; getPrisma() from '@/lib/db' provides the client instance
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive, deliveryOperationsActive } from '@/lib/delivery-activation';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
+import { reserveDriverPayout, settleDriverPayout } from '@/lib/driver-payout';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { revalidatePath } from 'next/cache';
@@ -394,52 +395,7 @@ export async function requestPayoutAction(_formData: FormData) {
   const user = await getCurrentUser();
   if (!user || (user.role !== 'DRIVER' && user.role !== 'ADMIN')) return;
 
-  const prisma = getPrisma();
-  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const existingProcessing = await tx.driverPayout.findFirst({
-      where: { driverId: user.id, status: 'processing' },
-      select: { id: true },
-    });
-    if (existingProcessing) {
-      return;
-    }
-
-    const [earningsAgg, paidAgg, processingAgg] = await Promise.all([
-      tx.driverEarnings.aggregate({
-        where: { driverId: user.id },
-        _sum: { amountCents: true, amount: true },
-      }),
-      tx.driverPayout.aggregate({
-        where: { driverId: user.id, status: 'paid' },
-        _sum: { totalCents: true },
-      }),
-      tx.driverPayout.aggregate({
-        where: { driverId: user.id, status: 'processing' },
-        _sum: { totalCents: true },
-      }),
-    ]);
-
-    const earnedCents = (earningsAgg._sum.amountCents ?? earningsAgg._sum.amount ?? 0);
-    const committedCents = (paidAgg._sum.totalCents ?? 0) + (processingAgg._sum.totalCents ?? 0);
-    const availableCents = Math.max(0, earnedCents - committedCents);
-    if (availableCents <= 0) {
-      return;
-    }
-
-    await tx.driverPayout.create({
-      data: {
-        driverId: user.id,
-        totalCents: availableCents,
-        status: 'processing',
-        payoutMethod: 'manual',
-      },
-    });
-
-    await tx.driverEarnings.updateMany({
-      where: { driverId: user.id, status: 'available' },
-      data: { status: 'pending' },
-    });
-  });
+  await reserveDriverPayout(user.id);
 
   revalidatePath('/driver/earnings');
   revalidatePath('/admin/payouts');
@@ -466,36 +422,7 @@ export async function cancelPayoutRequestAction(formData: FormData) {
   const payoutId = String(formData.get('payoutId') ?? '');
   if (!payoutId) return;
 
-  const prisma = getPrisma();
-  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const payout = await tx.driverPayout.findFirst({
-      where: {
-        id: payoutId,
-        driverId: user.id,
-      },
-      select: {
-        id: true,
-        status: true,
-      },
-    });
-
-    if (!payout || payout.status !== 'processing') {
-      return;
-    }
-
-    await tx.driverPayout.update({
-      where: { id: payout.id },
-      data: { status: 'failed' },
-    });
-
-    await tx.driverEarnings.updateMany({
-      where: {
-        driverId: user.id,
-        status: 'pending',
-      },
-      data: { status: 'available' },
-    });
-  });
+  await settleDriverPayout(payoutId, user.id, 'manual', 'failed');
 
   revalidatePath('/driver/earnings');
   revalidatePath('/admin/payouts');
