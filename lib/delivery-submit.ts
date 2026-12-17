@@ -1,3 +1,4 @@
+import { deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { checkBooking } from './booking-replay';
 import { bookingLocations, type BookingRoad } from './booking-route';
@@ -209,6 +210,10 @@ export async function submitDeliveryRequest(
   input: SubmitDeliveryRequestInput,
 ): Promise<SubmitDeliveryRequestResult> {
   const { userId, serviceType, scheduledStart, payWithMiles = true } = input;
+  if (!deliveryOperationsActive() || !deliveryProgramActive(serviceType, input.otwTrueBenefitType)) {
+    throw new Error('Operational booking unavailable for this service');
+  }
+
 
   const hasScheduledFor =
     input.scheduledFor instanceof Date && !Number.isNaN(input.scheduledFor.getTime());

@@ -1,3 +1,4 @@
+import { deliveryProgramActive } from '@/lib/delivery-activation';
 export const runtime = 'nodejs';
 
 import { randomUUID } from 'node:crypto';
@@ -45,6 +46,13 @@ export async function POST(req: Request) {
     const parsed = quoteSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    }
+
+    if (!deliveryProgramActive(parsed.data.serviceType, parsed.data.otwTrueBenefitType)) {
+      return NextResponse.json(
+        { error: 'Operational booking unavailable for this service. Use the service request form.' },
+        { status: 503 },
+      );
     }
 
     const scheduledStart = new Date(parsed.data.scheduledStart);

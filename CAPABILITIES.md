@@ -45,3 +45,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Delayed Stripe creation and invoice replay after cancellation | Staging verified | Genuine Stripe-signed sandbox events on protected 72f3ab5 Preview. One 9900-cent payment, zero credit ledger entries and terminal CANCELED state. |
 
 | Partner order activation and same-customer retry | Tested | Isolated PostgreSQL verifies fail-closed intake and one order for concurrent retries. External settlement evidence and hosted partner verification remain open. |
+
+| Passenger and roadside activation for new bookings | Tested | Independent controls, public nonbinding inquiries and fail-closed member quote, submit and native draft paths verified in isolated tests. Existing-order payment and dispatch review pending. |

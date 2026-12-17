@@ -17,3 +17,5 @@ Billing sync acceptance — stale paid sessions must not revive a canceled ID ev
 Before staging smoke tests, resolve the URL to its Vercel deployment and confirm Preview, the expected Git SHA and isolated provider bindings. Use the deployment-specific protected URL if the branch alias points elsewhere. Production release requires a reviewed release branch and explicit owner authorization.
 
 Before promoting a pricing recovery release, verify the candidate database endpoint and required public tables with the read-only verifier in docs/pricing-incident-recovery.md. Verify rendered HTML in addition to status codes.
+
+For passenger and roadside activation, verify all booking paths, existing-order payment behavior and dispatch enforce each program control. Exercise lead capture without charges, operational records, confirmed fares or dispatch. Activate only after explicit owner authorization.

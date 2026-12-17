@@ -1,4 +1,4 @@
-import { deliveryOperationsActive } from '@/lib/delivery-activation';
+import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { OverageBillingMode, ServiceType } from '@prisma/client';
@@ -61,6 +61,13 @@ export async function POST(req: Request) {
     const parsed = submitSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    }
+
+    if (!deliveryProgramActive(parsed.data.serviceType, parsed.data.otwTrueBenefitType)) {
+      return NextResponse.json(
+        { error: 'Operational booking unavailable for this service. Use the service request form.' },
+        { status: 503 },
+      );
     }
 
     const prisma = getPrisma();

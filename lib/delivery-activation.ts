@@ -4,6 +4,19 @@ export function deliveryOperationsActive(): boolean {
   return process.env.OTW_DELIVERY_OPERATIONS_ACTIVE === 'true';
 }
 
+export function restrictedDeliveryProgram(serviceType: string, benefitType?: string | null) {
+  if (benefitType === 'ROADSIDE_ASSIST') return 'ROADSIDE';
+  if (serviceType === 'RIDE' || benefitType === 'COMMUTE_RIDE') return 'PASSENGER';
+  return null;
+}
+
+export function deliveryProgramActive(serviceType: string, benefitType?: string | null): boolean {
+  const program = restrictedDeliveryProgram(serviceType, benefitType);
+  if (program === 'PASSENGER') return process.env.OTW_PASSENGER_OPERATIONS_ACTIVE === 'true';
+  if (program === 'ROADSIDE') return process.env.OTW_ROADSIDE_OPERATIONS_ACTIVE === 'true';
+  return true;
+}
+
 export function deliveryPaymentUnavailable() {
   if (deliveryOperationsActive()) return null;
   return NextResponse.json(

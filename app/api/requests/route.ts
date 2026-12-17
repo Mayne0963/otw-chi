@@ -1,4 +1,4 @@
-import { deliveryOperationsActive } from '@/lib/delivery-activation';
+import { deliveryOperationsActive, deliveryProgramActive, restrictedDeliveryProgram } from '@/lib/delivery-activation';
 import { bookingAttempt,BookingConflict,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -116,21 +116,20 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const data = requestSchema.parse(body);
-    if (data.serviceType === 'RIDE' || data.otwTrueBenefitType === 'COMMUTE_RIDE' || data.otwTrueBenefitType === 'ROADSIDE_ASSIST') {
-      return NextResponse.json({ error: 'This service is not currently available.' }, { status: 403 });
-    }
+    const program = restrictedDeliveryProgram(data.serviceType, data.otwTrueBenefitType);
+    const programActive = deliveryProgramActive(data.serviceType, data.otwTrueBenefitType);
 
     // Capture demand separately from operational orders. Never create a delivery,
     // payment intent, wallet debit or dispatch job in lead-only mode.
-    if (!deliveryOperationsActive()) {
+    if (!deliveryOperationsActive() || !programActive) {
       if (data.isScheduled && (!data.scheduledFor || Date.parse(data.scheduledFor) <= Date.now())) {
         return NextResponse.json({ error: 'Choose a future service date and time.' }, { status: 400 });
       }
       if ((data.intermediateStops?.length ?? 0) > 20 || data.pickup.length > 500 || data.dropoff.length > 500) {
         return NextResponse.json({ error: 'Request details exceed allowed limits.' }, { status: 400 });
       }
-      const serviceTypes = { FOOD: 'FOOD_DELIVERY', STORE: 'STORE_PICKUP', FRAGILE: 'FRAGILE_ITEM', CONCIERGE: 'PERSONAL_ERRAND' } as const;
-      const leadServiceType = serviceTypes[data.serviceType];
+      const serviceTypes = { FOOD: 'FOOD_DELIVERY', STORE: 'STORE_PICKUP', FRAGILE: 'FRAGILE_ITEM', CONCIERGE: 'PERSONAL_ERRAND', RIDE: 'RIDE_SERVICE' } as const;
+      const leadServiceType = program === 'ROADSIDE' ? 'OTHER' : program === 'PASSENGER' ? 'RIDE_SERVICE' : serviceTypes[data.serviceType];
       const points = [{lat:data.pickupLat,lng:data.pickupLng}, ...(data.intermediateStops ?? []), {lat:data.dropoffLat,lng:data.dropoffLng}];
       if (!points.every(p => typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat)<=90 && Math.abs(p.lng)<=180)) {
         return NextResponse.json({error:'Valid route coordinates required'}, {status:400});
@@ -139,13 +138,13 @@ export async function POST(req: Request) {
       const lat=Number(process.env.OTW_DISPATCH_BASE_LAT ?? NaN);
       const lng=Number(process.env.OTW_DISPATCH_BASE_LNG ?? NaN);
       const key=process.env.HERE_API_KEY;
-      const roadRoute=key && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=90 && Math.abs(lng)<=180
+      const roadRoute=!program && key && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=90 && Math.abs(lng)<=180
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
-      const opportunity = estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
+      const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
-      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
+      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
       const lead = await prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))::text`;
         const existing = await tx.otwLead.findFirst({
@@ -169,10 +168,12 @@ export async function POST(req: Request) {
             pickup: data.pickup,
             dropoff: data.dropoff,
             intermediateStops: (data.intermediateStops ?? []).map(stop => ({ address: stop.address })),
-            estimatedMiles: opportunity.serviceMiles,
+            deliveryProgram: program,
+            otwTrueBenefitType: data.otwTrueBenefitType ?? null,
+            estimatedMiles: opportunity?.serviceMiles ?? null,
             profitEstimate: opportunity,
-            revenueQualification: qualifyRevenueLead({customerType:data.customerType ?? 'PERSONAL',frequency:data.frequency ?? 'ONCE',opportunity}),
-            estimateVerified: opportunity.verified,
+            revenueQualification: opportunity ? qualifyRevenueLead({customerType:data.customerType ?? 'PERSONAL',frequency:data.frequency ?? 'ONCE',opportunity}) : null,
+            estimateVerified: opportunity?.verified ?? false,
             scheduledFor: data.scheduledFor ?? null,
             customerType: data.customerType ?? 'PERSONAL',
             frequency: data.frequency ?? 'ONCE',
@@ -185,7 +186,7 @@ export async function POST(req: Request) {
         select: { id: true },
       });
       });
-      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity.priceCents, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
+      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity?.priceCents ?? null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
     const key=z.string().uuid().safeParse(req.headers.get('idempotency-key'));
@@ -263,6 +264,9 @@ export async function POST(req: Request) {
     const overageBillingModeOverride =
       paymentPreference === 'MONTHLY' ? OverageBillingMode.INVOICE : OverageBillingMode.INSTANT;
     const hasActivePlan = Boolean(activeSubscription?.plan);
+    if (!hasActivePlan && (data.otwTrueBenefitType === 'COMMUTE_RIDE' || data.otwTrueBenefitType === 'ROADSIDE_ASSIST')) {
+      return NextResponse.json({ error: 'Active membership required for this benefit.' }, { status: 403 });
+    }
     const road = await getBookingRoad([data.pickup, ...requestedStops.map(stop => stop.address), destination]);
     const {pickupLocation, dropoffLocation, intermediateStops, routeStops} = bookingLocations(road);
     const effectiveDropoffAddress = dropoffLocation.address;

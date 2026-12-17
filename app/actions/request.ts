@@ -1,6 +1,6 @@
 'use server';
 
-import { deliveryOperationsActive } from '@/lib/delivery-activation';
+import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
 import { z } from 'zod';
 import { bookingAttempt,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { getPrisma } from '@/lib/db';
@@ -107,6 +107,10 @@ export async function createRequestAction(formData: FormData) {
     ? requestedOtwTrueBenefit
     : undefined;
 
+  if (!deliveryProgramActive(serviceType, otwTrueBenefitType)) {
+    throw new Error('Operational booking unavailable for this service. Use the service request form.');
+  }
+
   const user = await getCurrentUser();
   if (!user) throw new Error('Unauthorized');
   
@@ -170,6 +174,9 @@ export async function createRequestAction(formData: FormData) {
   const nipEarned = Math.round(finalPriceDollars * membershipBenefits.nipMultiplier);
 
   const hasActivePlan = Boolean(sub?.plan);
+  if (!hasActivePlan && (otwTrueBenefitType === 'COMMUTE_RIDE' || otwTrueBenefitType === 'ROADSIDE_ASSIST')) {
+    throw new Error('Active membership required for this benefit.');
+  }
 
   const booking = hasActivePlan
     ? await submitDeliveryRequest({

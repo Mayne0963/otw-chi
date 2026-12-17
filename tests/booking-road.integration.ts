@@ -6,6 +6,7 @@ import { POST as quote } from '@/app/api/delivery-requests/quote/route';
 import { POST as submit } from '@/app/api/delivery-requests/submit/route';
 import { POST as order } from '@/app/api/requests/route';
 import { createRequestAction } from '@/app/actions/request';
+import { POST as draft } from '@/app/api/app/requests/route';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -115,6 +116,8 @@ beforeEach(async () => {
   vi.stubEnv('OTW_DISPATCH_BASE_LAT', '41');
   vi.stubEnv('OTW_DISPATCH_BASE_LNG', '-85');
   vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'true');
+  vi.stubEnv('OTW_PASSENGER_OPERATIONS_ACTIVE', undefined);
+  vi.stubEnv('OTW_ROADSIDE_OPERATIONS_ACTIVE', undefined);
   vi.stubGlobal('fetch', mocks.fetch);
   mocks.fetch.mockImplementation(async (input: URL | string) => {
     const url = new URL(input);
@@ -220,8 +223,45 @@ it('keeps inactive planning nonbinding when routing is unavailable', async () =>
   expect(mocks.fetch).not.toHaveBeenCalled();
   expect(mocks.notify).not.toHaveBeenCalled();
 });
+it.each([
+  { serviceType: 'RIDE', program: 'PASSENGER', benefit: 'COMMUTE_RIDE' },
+  { serviceType: 'CONCIERGE', program: 'ROADSIDE', benefit: 'ROADSIDE_ASSIST' },
+] as const)('keeps inactive $program operations nonbinding across entry points', async ({ serviceType, program, benefit }) => {
+  const input = await getQuote();
+  mocks.fetch.mockClear();
+  const requestFields = { serviceType, otwTrueBenefitType: benefit };
+  expect((await quote(post({ ...memberInput, ...requestFields }))).status).toBe(503);
+  expect((await submit(post({ ...input, ...requestFields }))).status).toBe(503);
+  const form = new FormData();
+  for (const [key, value] of Object.entries(requestFields)) form.set(key, value);
+  await expect(createRequestAction(form)).rejects.toThrow('Operational booking unavailable');
+
+  const leadBody = { ...request, ...requestFields };
+  const response = await order(post(leadBody));
+  expect(response.status).toBe(201);
+  const lead = await response.json();
+  expect(lead).toMatchObject({ leadOnly: true, paymentRequired: false, estimatedPriceCents: null });
+  const replay = await order(post(leadBody));
+  expect(await replay.json()).toMatchObject({ id: lead.id, leadOnly: true });
+  expect(await db.otwLead.findUnique({ where: { id: lead.id } })).toMatchObject({
+    metadata: { deliveryProgram: program, otwTrueBenefitType: benefit, bookingStatus: 'PENDING_CONFIRMATION' },
+  });
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(mocks.fetch).not.toHaveBeenCalled();
+  expect(mocks.email).not.toHaveBeenCalled();
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+it('blocks the legacy draft endpoint when operations are off', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  expect((await draft(post(request))).status).toBe(503);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+
 it('binds the quote to stops, schedule, duration, actor and benefit', async () => {
   const input = await getQuote();
+  // Exercise quote binding even when passenger operations are enabled in this test.
+  vi.stubEnv('OTW_PASSENGER_OPERATIONS_ACTIVE', 'true');
   for (const change of [
     { travelMinutes: 1 },
     { pickupAddress: '999 Other' },

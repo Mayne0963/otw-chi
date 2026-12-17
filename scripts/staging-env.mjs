@@ -51,6 +51,10 @@ export function stagingEnvironmentErrors(env) {
     errors.push('OTW_DELIVERY_OPERATIONS_ACTIVE must be explicitly disabled for staging.');
   }
 
+  for (const key of ['OTW_PASSENGER_OPERATIONS_ACTIVE', 'OTW_ROADSIDE_OPERATIONS_ACTIVE']) {
+    if (env[key] === 'true') errors.push(`${key} must be disabled in hosted staging.`);
+  }
+
   const allowMembershipTests = env.OTW_STAGING_STRIPE_CHECKOUT === 'true';
   if (env.OTW_MEMBERSHIP_SALES_ACTIVE !== String(allowMembershipTests)) {
     errors.push('OTW_MEMBERSHIP_SALES_ACTIVE must match OTW_STAGING_STRIPE_CHECKOUT in staging.');
