@@ -42,3 +42,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Stripe webhook cancellation, replacement and late invoice replay | Tested | Signed synthetic events on isolated PostgreSQL in tests/stripe-webhook.integration.ts. Hosted ordering verification pending. |
 | Billing refresh and checkout cancellation race | Tested | PostgreSQL reconciliation suite covers stale redirects, ambiguous subscriptions and concurrent cancellation. Hosted verification pending |
 | Billing refresh against a genuine sandbox subscription | Staging verified | Verified ACTIVE and CANCELED provider states on aa6159e and confirmed expired checkout did not revive membership or grant miles. |
+| Delayed Stripe creation and invoice replay after cancellation | Staging verified | Genuine Stripe-signed sandbox events on protected 72f3ab5 Preview. One 9900-cent payment, zero credit ledger entries and terminal CANCELED state. |

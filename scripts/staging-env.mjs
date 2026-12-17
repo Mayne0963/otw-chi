@@ -22,7 +22,11 @@ function hasHost(value, protocol, host) {
 }
 
 export function stagingEnvironmentErrors(env) {
-  const branchPreview = env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === stagingBranch;
+  const isStagingBranch = env.VERCEL_GIT_COMMIT_REF === stagingBranch;
+  if (isStagingBranch && env.VERCEL_ENV === 'production') {
+    return ['The OTW staging branch can only deploy to Preview. Use the reviewed release branch for production.'];
+  }
+  const branchPreview = env.VERCEL_ENV === 'preview' && isStagingBranch;
   const synthetic = env.OTW_SYNTHETIC_STAGING === 'true';
   if (!branchPreview && !synthetic) return [];
 

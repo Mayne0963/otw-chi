@@ -31,7 +31,7 @@ it('leaves unrelated deployments on their existing configuration', () => {
 
 it.each([
   ['OTW_SYNTHETIC_STAGING', undefined, /requires Preview/],
-  ['VERCEL_ENV', 'production', /requires Preview/],
+  ['VERCEL_ENV', 'production', /can only deploy to Preview/],
   ['DATABASE_URL', 'postgresql://production.example.invalid/otw', /DATABASE_URL/],
   ['DIRECT_URL', 'postgresql://production.example.invalid/otw', /DIRECT_URL/],
   ['NEON_AUTH_BASE_URL', 'https://production.example.invalid', /NEON_AUTH_BASE_URL/],
@@ -68,4 +68,11 @@ it('permits test checkout only with both flags and a distinct sandbox catalog', 
   expect(
     stagingEnvironmentErrors({ ...sandbox, STRIPE_PRICE_PLUS: sandbox.STRIPE_PRICE_BASIC }),
   ).toEqual([expect.stringContaining('five distinct')]);
+});
+
+it('rejects production builds from the staging branch before inspecting credentials', () => {
+  expect(stagingEnvironmentErrors({
+    VERCEL_ENV: 'production',
+    VERCEL_GIT_COMMIT_REF: env.VERCEL_GIT_COMMIT_REF,
+  })).toEqual(['The OTW staging branch can only deploy to Preview. Use the reviewed release branch for production.']);
 });

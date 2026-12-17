@@ -13,3 +13,5 @@ Each stage depends on the prior gate. Continue independent investigation during 
 Priority Zero Stripe regression acceptance — replay creation, updates, deletion, checkout and payment after cancellation and replacement. Preserve the replacement subscription, keep canceled IDs terminal, record genuine invoice collections exactly once and grant no additional credits from obsolete events.
 
 Billing sync acceptance — stale paid sessions must not revive a canceled ID even on a previously unseen invoice. Refresh must reject ambiguous subscriptions, preserve concurrent cancellations and select the live plan over unrelated canceled records.
+
+Before staging smoke tests, resolve the URL to its Vercel deployment and confirm Preview, the expected Git SHA and isolated provider bindings. Use the deployment-specific protected URL if the branch alias points elsewhere. Production release requires a reviewed release branch and explicit owner authorization.
