@@ -1,7 +1,7 @@
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
 import { DeliveryRequestStatus, DriverEarningStatus, Prisma, Role } from '@prisma/client';
 import { calculateDriverPayCents } from './driver-pay';
-import { assertDriverAssignmentCapacity } from './driver-assignment';
+import { assertDriverAssignmentCapacity, lockDriverProfile } from './driver-assignment';
 import {
   DISPATCH_PAYMENT_REQUIRED_ERROR,
   isDispatchBlockedByPayment,
@@ -217,7 +217,7 @@ export async function markDriverDepartedPickup(requestId: string, driverId: stri
 export async function completeDeliveryRequest(requestId: string, driverId: string, client: PrismaLikeClient) {
   return await client.$transaction(async (tx) => {
     // Assignment locks the driver before touching the order. Follow that order here too.
-    await tx.$queryRaw`SELECT "id" FROM "DriverProfile" WHERE "id" = ${driverId} FOR UPDATE`;
+    if (!(await lockDriverProfile(tx, driverId))) throw new DeliveryLifecycleConflict('Driver not found');
     await lockDeliveryRequest(tx, requestId);
     const request = await tx.deliveryRequest.findUnique({
       where: { id: requestId },

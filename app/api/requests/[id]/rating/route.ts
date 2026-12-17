@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { DeliveryRequestStatus } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { DeliveryRequestStatus, Prisma } from '@prisma/client';
+import { lockDriverProfile } from '@/lib/driver-assignment';
 import { z } from 'zod';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
@@ -11,7 +11,7 @@ const ratingSchema = z.object({
   rating: z.number().int().min(1).max(5),
 });
 
-async function recomputeDriverPerformanceMetrics(prisma: ReturnType<typeof getPrisma>, driverProfileId: string) {
+async function recomputeDriverPerformanceMetrics(prisma: Prisma.TransactionClient, driverProfileId: string) {
   const [driverProfile, deliveredRequests] = await Promise.all([
     prisma.driverProfile.findUnique({
       where: { id: driverProfileId },
@@ -64,7 +64,7 @@ async function recomputeDriverPerformanceMetrics(prisma: ReturnType<typeof getPr
         ? Math.max(0, Math.trunc(request.estimatedMinutes))
         : 0;
 
-    if (estimatedMinutes <= 0) continue;
+    if (estimatedMinutes <= 0 || request.timeLogs.length === 0) continue;
 
     const activeMinutes = request.timeLogs.reduce((sum, log) => {
       return sum + Math.max(0, Math.trunc(log.activeMinutes));
@@ -145,18 +145,23 @@ export async function PATCH(
       return NextResponse.json({ error: 'Request has not been placed yet' }, { status: 409 });
     }
 
-    const updated = await prisma.deliveryRequest.update({
-      where: { id: request.id },
-      data: { customerRating: parsed.data.rating },
-      select: {
-        id: true,
-        customerRating: true,
-        status: true,
-      },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      if (request.assignedDriverId && !(await lockDriverProfile(tx, request.assignedDriverId))) return null;
+      const result = await tx.deliveryRequest.updateMany({
+        where: { id: request.id, userId: request.userId, assignedDriverId: request.assignedDriverId, status: request.status },
+        data: { customerRating: parsed.data.rating },
+      });
+      if (!result.count) return null;
+      if (request.assignedDriverId && request.status === DeliveryRequestStatus.DELIVERED) {
+        await recomputeDriverPerformanceMetrics(tx, request.assignedDriverId);
+      }
+      return tx.deliveryRequest.findUniqueOrThrow({
+        where: { id: request.id }, select: { id: true, customerRating: true, status: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
-    if (request.assignedDriverId && request.status === DeliveryRequestStatus.DELIVERED) {
-      await recomputeDriverPerformanceMetrics(prisma, request.assignedDriverId);
+    if (!updated) {
+      return NextResponse.json({ error: 'Request changed. Refresh and try again.' }, { status: 409 });
     }
 
     return NextResponse.json({

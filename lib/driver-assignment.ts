@@ -14,17 +14,21 @@ export class DriverCapacityError extends Error {
   }
 }
 
+export async function lockDriverProfile(tx: Prisma.TransactionClient, driverId: string): Promise<boolean> {
+  const drivers = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "DriverProfile" WHERE "id" = ${driverId} FOR UPDATE
+  `;
+  return drivers.length === 1;
+}
+
 /** Run inside the ReadCommitted transaction that writes the assignment. */
 export async function assertDriverAssignmentCapacity(
   tx: Prisma.TransactionClient,
   driverId: string,
   requestId: string,
 ) {
-  // A second assignment for this driver must wait for the first commit before reading capacity.
-  const drivers = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "DriverProfile" WHERE "id" = ${driverId} FOR UPDATE
-  `;
-  if (drivers.length !== 1) throw new Error('Driver not found');
+  // A second assignment must wait for the first commit before reading capacity.
+  if (!(await lockDriverProfile(tx, driverId))) throw new Error('Driver not found');
 
   const active = await tx.deliveryRequest.findFirst({
     where: {
