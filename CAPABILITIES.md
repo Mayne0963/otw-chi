@@ -46,4 +46,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Partner order activation and same-customer retry | Tested | Isolated PostgreSQL verifies fail-closed intake and one order for concurrent retries. External settlement evidence and hosted partner verification remain open. |
 
-| Passenger and roadside activation for new bookings | Tested | Independent controls, public nonbinding inquiries and fail-closed member quote, submit and native draft paths verified in isolated tests. Existing-order payment and dispatch review pending. |
+| Inactive passenger and roadside intake | Staging verified | Protected 0429657 Preview recorded separate pending leads, replayed duplicates, rejected native draft creation and created zero orders, payments or wallets. Member quote and submit boundaries verified locally. Existing-order payment and dispatch review pending. |
