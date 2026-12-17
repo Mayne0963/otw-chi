@@ -7,6 +7,8 @@ type DisputeRow = {
   id: string;
   deliveryRequestId: string;
   createdAt: string;
+  updatedAt: string;
+  orderTotal: string | null;
   customerConfirmed: boolean;
   confirmedAt: string | null;
   disputeStatus: string;
@@ -58,7 +60,7 @@ function isPositiveAmount(value: string): boolean {
   const normalized = value.trim();
   if (!normalized) return false;
   const amount = Number(normalized);
-  return Number.isFinite(amount) && amount > 0;
+  return /^\d{1,10}(\.\d{1,2})?$/.test(normalized) && amount > 0;
 }
 
 export default function DisputeResolutionTable({ disputes }: Props) {
@@ -116,7 +118,7 @@ export default function DisputeResolutionTable({ disputes }: Props) {
     if (resolution !== 'NEEDS_INFO') {
       const confirmed = window.confirm(
         resolution === 'APPROVED'
-          ? `Approve this dispute refund for $${Number(refundAmount).toFixed(2)}?`
+          ? `Record a refund approval for $${Number(refundAmount).toFixed(2)}? Funds are issued separately.`
           : 'Deny this dispute?'
       );
       if (!confirmed) return;
@@ -127,8 +129,8 @@ export default function DisputeResolutionTable({ disputes }: Props) {
     setStatusById((prev) => ({ ...prev, [dispute.id]: '' }));
 
     try {
-      const payload: { resolution: Resolution; notes?: string; refundAmount?: string } = {
-        resolution,
+      const payload: { resolution: Resolution; expectedUpdatedAt: string; notes?: string; refundAmount?: string } = {
+        resolution, expectedUpdatedAt: dispute.updatedAt,
       };
       if (notes) payload.notes = notes;
       if (resolution === 'APPROVED') payload.refundAmount = refundAmount;
@@ -192,6 +194,9 @@ export default function DisputeResolutionTable({ disputes }: Props) {
         const notesValue = notesById[dispute.id] ?? dispute.resolutionNotes ?? '';
         const refundValue = refundById[dispute.id] ?? dispute.refundAmount ?? '';
         const isPending = pendingId === dispute.id;
+        const canReview = dispute.disputeStatus === 'OPEN' || dispute.disputeStatus === 'NEEDS_INFO';
+        const canApprove = dispute.orderTotal !== null && isPositiveAmount(refundValue)
+          && Number(refundValue) <= Number(dispute.orderTotal);
 
         return (
           <div key={dispute.id} className="rounded-xl border border-white/10 bg-white/5 p-4">
@@ -271,49 +276,64 @@ export default function DisputeResolutionTable({ disputes }: Props) {
               </div>
             </div>
 
-            <div className="mt-3 grid gap-2 md:grid-cols-2">
-              <textarea
-                value={notesValue}
-                onChange={(event) =>
-                  setNotesById((prev) => ({ ...prev, [dispute.id]: event.target.value }))
-                }
-                placeholder="Resolution notes (required for Request More Info)"
-                className="min-h-[70px] rounded border border-white/20 bg-black/30 px-2 py-1 text-sm text-white"
-              />
-              <input
-                type="text"
-                value={refundValue}
-                onChange={(event) =>
-                  setRefundById((prev) => ({ ...prev, [dispute.id]: event.target.value }))
-                }
-                placeholder="Refund amount (required for approvals)"
-                className="rounded border border-white/20 bg-black/30 px-2 py-1 text-sm text-white"
-              />
-            </div>
+            {canReview ? (
+              <>
+                <p className="mt-3 text-sm text-white/70">
+                  {dispute.orderTotal === null
+                    ? 'The recorded order total is unavailable.'
+                    : `Recorded order total $${dispute.orderTotal}`}
+                </p>
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  <textarea
+                    value={notesValue}
+                    onChange={(event) =>
+                      setNotesById((prev) => ({ ...prev, [dispute.id]: event.target.value }))
+                    }
+                    placeholder="Resolution notes (required for Request More Info)"
+                    className="min-h-[70px] rounded border border-white/20 bg-black/30 px-2 py-1 text-sm text-white"
+                  />
+                  <input
+                    type="text"
+                    value={refundValue}
+                    onChange={(event) =>
+                      setRefundById((prev) => ({ ...prev, [dispute.id]: event.target.value }))
+                    }
+                    aria-label="Refund amount"
+                    placeholder="Refund amount"
+                    className="rounded border border-white/20 bg-black/30 px-2 py-1 text-sm text-white"
+                  />
+                </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              <OtwButton
-                variant="gold"
-                disabled={isPending || !isPositiveAmount(refundValue)}
-                onClick={() => resolveDispute(dispute, 'APPROVED')}
-              >
-                Approve Refund
-              </OtwButton>
-              <OtwButton
-                variant="red"
-                disabled={isPending}
-                onClick={() => resolveDispute(dispute, 'DENIED')}
-              >
-                Deny
-              </OtwButton>
-              <OtwButton
-                variant="outline"
-                disabled={isPending || !notesValue.trim()}
-                onClick={() => resolveDispute(dispute, 'NEEDS_INFO')}
-              >
-                Request More Info
-              </OtwButton>
-            </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <OtwButton
+                    variant="gold"
+                    disabled={isPending || !canApprove}
+                    onClick={() => resolveDispute(dispute, 'APPROVED')}
+                  >
+                    Record Refund Approval
+                  </OtwButton>
+                  <OtwButton
+                    variant="red"
+                    disabled={isPending}
+                    onClick={() => resolveDispute(dispute, 'DENIED')}
+                  >
+                    Deny
+                  </OtwButton>
+                  <OtwButton
+                    variant="outline"
+                    disabled={isPending || !notesValue.trim()}
+                    onClick={() => resolveDispute(dispute, 'NEEDS_INFO')}
+                  >
+                    Request More Info
+                  </OtwButton>
+                </div>
+              </>
+            ) : (
+              <div className="mt-3 space-y-1 text-sm text-white/80">
+                {dispute.refundAmount && <p>Approved refund amount ${dispute.refundAmount}</p>}
+                {dispute.resolutionNotes && <p>{dispute.resolutionNotes}</p>}
+              </div>
+            )}
 
             {statusById[dispute.id] ? (
               <div className="mt-2 text-sm text-green-400">{statusById[dispute.id]}</div>

@@ -2,6 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
+import { prismaTransactionErrorCode } from '@/lib/prisma-transaction-error';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import {
@@ -113,6 +114,8 @@ export async function POST(
           id: true,
           customerConfirmed: true,
           itemsSnapshot: true,
+          disputeStatus: true,
+          updatedAt: true,
         },
       },
       receiptVerifications: {
@@ -126,6 +129,11 @@ export async function POST(
 
   if (!deliveryRequest || deliveryRequest.userId !== user.id) {
     return NextResponse.json({ error: 'Delivery request not found' }, { status: 404 });
+  }
+
+  const confirmation = deliveryRequest.orderConfirmation;
+  if (confirmation?.disputeStatus === 'RESOLVED_APPROVED' || confirmation?.disputeStatus === 'RESOLVED_DENIED') {
+    return NextResponse.json({ error: 'This dispute has already been resolved.' }, { status: 409 });
   }
 
   const lockEvaluation = await evaluateDeliveryRequestLock(id);
@@ -184,31 +192,34 @@ export async function POST(
   });
   const latestVerificationId = deliveryRequest.receiptVerifications[0]?.id ?? null;
 
-  await prisma.orderConfirmation.upsert({
-    where: { deliveryRequestId: deliveryRequest.id },
-    create: {
-      deliveryRequestId: deliveryRequest.id,
-      userId: user.id,
-      itemsSnapshot: currentSnapshot as unknown as Prisma.InputJsonValue,
-      totalSnapshot,
-      customerConfirmed,
-      confirmedAt: customerConfirmed ? new Date() : null,
-      disputeStatus,
-      disputedItems: normalizedDisputedItems as unknown as Prisma.InputJsonValue,
-      disputeNotes,
-      evidenceUrls,
-      ...(latestVerificationId ? { receiptVerificationId: latestVerificationId } : {}),
-    },
-    update: {
-      itemsSnapshot: currentSnapshot as unknown as Prisma.InputJsonValue,
-      totalSnapshot,
-      disputeStatus,
-      disputedItems: normalizedDisputedItems as unknown as Prisma.InputJsonValue,
-      disputeNotes,
-      evidenceUrls,
-      ...(latestVerificationId ? { receiptVerificationId: latestVerificationId } : {}),
-    },
-  });
+  const evidence = {
+    itemsSnapshot: currentSnapshot as unknown as Prisma.InputJsonValue,
+    totalSnapshot,
+    disputeStatus,
+    disputedItems: normalizedDisputedItems as unknown as Prisma.InputJsonValue,
+    disputeNotes,
+    evidenceUrls,
+    ...(latestVerificationId ? { receiptVerificationId: latestVerificationId } : {}),
+  } satisfies Omit<Prisma.OrderConfirmationUncheckedCreateInput, 'deliveryRequestId' | 'userId'>;
+
+  try {
+    if (confirmation) {
+      await prisma.orderConfirmation.update({
+        where: { id: confirmation.id, updatedAt: confirmation.updatedAt, disputeStatus: confirmation.disputeStatus },
+        data: { ...evidence, updatedAt: new Date(Math.max(Date.now(), confirmation.updatedAt.getTime() + 1)) },
+      });
+    } else {
+      await prisma.orderConfirmation.create({
+        data: { ...evidence, deliveryRequestId: deliveryRequest.id, userId: user.id },
+      });
+    }
+  } catch (error) {
+    const code = prismaTransactionErrorCode(error);
+    if (code === 'P2025' || code === 'P2002') {
+      return NextResponse.json({ error: 'The dispute changed. Refresh before resubmitting.' }, { status: 409 });
+    }
+    throw error;
+  }
 
   return NextResponse.json({
     ok: true,

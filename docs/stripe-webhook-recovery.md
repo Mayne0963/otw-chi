@@ -11,6 +11,10 @@ New event receipts and financial writes commit together. A receipt indicates han
 
 A new Stripe payment reference identifies an invoice, payment intent, or a checkout session without a payment intent. Check amount, USD currency, order, customer and provider payment status against the source. Invoice amounts are gross invoice activity. Reconcile refunds, discounts, credits, out-of-band settlement, fees and payout timing separately before reporting cash. A membership invoice uses the unique ledger marker stripe_invoice:<invoice ID>:ROLL_IN and, for a positive grant, ADD_MONTHLY. Reconcile all wallet entries including EXPIRE and spending. Check unlimited plans separately.
 
+## Dispute review
+
+Open Admin → Disputes and verify the order and evidence before recording a decision. For an approval, the amount must be positive, use at most two decimal places and fit within the recorded order total. An unavailable order total blocks amount approval. Administrators can deny the dispute or request more information with notes. If the evidence changes while a decision is pending, refresh and review the new evidence. The decision and audit entry commit together, and resolved disputes retain the original outcome and evidence. A refund approval records an internal decision. Use provider refund evidence to identify money returned to the customer.
+
 ## Refund evidence
 
 After applying migration 20261217000200_stripe_refund_ledger in the reviewed environment, subscribe the Stripe webhook endpoint to refund.created, refund.updated and refund.failed. Keep its existing charge.refunded subscription for delivery receipt audits. Configure the sandbox endpoint first and verify invalid signatures, distinct partial refunds on one charge, same-event retry, concurrent distinct-event retry and later refund failure. Confirm one row per refund reference and compare the amount, currency and status to Stripe.
