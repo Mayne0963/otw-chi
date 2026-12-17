@@ -1,3 +1,4 @@
+import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { checkBooking } from './booking-replay';
 import { bookingLocations, type BookingRoad } from './booking-route';
 import type { calculatePriceBreakdownCents } from './pricing';
@@ -567,8 +568,8 @@ export async function submitDeliveryRequest(
       try {
         return await book();
       } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-        if (error.code !== 'P2034' && error.code !== 'P2002') throw error;
+        const code = prismaTransactionErrorCode(error);
+        if (code !== 'P2034' && code !== 'P2002') throw error;
 
         const existing = await prisma.deliveryRequest.findUnique({
           where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
@@ -754,8 +755,7 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
     try {
       return await cancel();
     } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
-          error.code !== 'P2034' || attempt === 5) throw error;
+      if (prismaTransactionErrorCode(error) !== 'P2034' || attempt === 5) throw error;
       // Only the SQL transaction is retried. Card release already finished.
       await waitForTransactionRetry(attempt);
     }

@@ -1,3 +1,4 @@
+import { prismaTransactionErrorCode } from '@/lib/prisma-transaction-error';
 /* eslint-disable no-console */
 import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
@@ -68,8 +69,8 @@ export async function POST(req: Request) {
         }
         return new NextResponse(null, { status: 200 });
       } catch (error) {
-        if (attempt + 1 < maxAttempts && error instanceof Prisma.PrismaClientKnownRequestError &&
-            (error.code === 'P2034' || error.code === 'P2002')) {
+        const code = prismaTransactionErrorCode(error);
+        if (attempt + 1 < maxAttempts && (code === 'P2034' || code === 'P2002')) {
           // Give competing transactions time to commit before obtaining a fresh snapshot.
           await new Promise((resolve) => setTimeout(resolve, 15 * 2 ** attempt + Math.random() * 15));
           continue;
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
       }
     }
   } catch (error) {
-    const prismaCode = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
+    const prismaCode = prismaTransactionErrorCode(error);
     console.error('Webhook processing failed', event.id, event.type, prismaCode);
   }
   return new NextResponse('Webhook handler failed', { status: 500 });

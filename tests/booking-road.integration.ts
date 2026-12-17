@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   email: vi.fn(),
   fetch: vi.fn(),
-  walletConflict: false,
+  walletConflict: null as 'P2002' | 'ADAPTER' | null,
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -24,7 +24,13 @@ vi.mock('@/lib/db', async () => {
       serviceMilesWallet: {
         async upsert({ args, query }) {
           if (mocks.walletConflict) {
-            mocks.walletConflict = false;
+            const conflict = mocks.walletConflict;
+            mocks.walletConflict = null;
+            if (conflict === 'ADAPTER') {
+              const error = new Error('TransactionWriteConflict', { cause: { kind: 'TransactionWriteConflict' } });
+              error.name = 'DriverAdapterError';
+              throw error;
+            }
             throw new Prisma.PrismaClientKnownRequestError('Synthetic wallet unique conflict', {
               code: 'P2002', clientVersion: 'test',
             });
@@ -270,20 +276,20 @@ vi.mock('react', async (original) => ({
   cache: (fn: unknown) => fn,
 }));
 
-it('recovers a wallet uniqueness conflict before the booking row exists', async () => {
+it.each(['P2002', 'ADAPTER'] as const)('recovers a %s conflict before the booking row exists', async (conflict) => {
   await member();
-  mocks.walletConflict = true;
+  mocks.walletConflict = conflict;
   try {
     const key = randomUUID();
     const response = await order(post(request, key));
     expect(response.status).toBe(200);
     const booking = await response.json();
     expect(booking.id).toEqual(expect.any(String));
-    expect(mocks.walletConflict).toBe(false);
+    expect(mocks.walletConflict).toBeNull();
     expect(await db.deliveryRequest.count({ where: { userId } })).toBe(1);
     expect(mocks.email).toHaveBeenCalledTimes(1);
   } finally {
-    mocks.walletConflict = false;
+    mocks.walletConflict = null;
   }
 });
 

@@ -8,7 +8,8 @@ import { canSendTransactionalEmails } from '@/lib/email/transactional';
 import { sendDeliveryRequestAcknowledgementEmail } from '@/lib/customer-acknowledgements';
 import { canSendSlackOtwRequestAlerts, sendSlackOtwRequestAlert } from '@/lib/otw-slack';
 import { z } from 'zod';
-import { OverageBillingMode, Prisma } from '@prisma/client';
+import { OverageBillingMode } from '@prisma/client';
+import { prismaTransactionErrorCode } from '@/lib/prisma-transaction-error';
 import {
   getActiveSubscriptionUncached,
   getMembershipBenefits,
@@ -615,7 +616,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
     }
 
-    const prismaCode = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
+    const prismaCode = prismaTransactionErrorCode(error);
     console.error('Create request failed.', prismaCode);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
