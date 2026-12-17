@@ -8,48 +8,15 @@ import { requireRole } from '@/lib/auth';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { serverFeatureFlags } from '@/lib/featureFlags';
 import { purgeExpiredPickupPassForRequest } from '@/lib/pickup-pass';
-import { closeRequestChat } from '@/lib/request-chat';
+import { cancelRequestAction } from '../actions';
+import QueryPopupAlert from '@/components/ui/query-popup-alert';
 import PickupVerificationPanel from '@/components/requests/PickupVerificationPanel';
 import RequestChat from '@/components/messages/RequestChat';
 import RequestRouteStopList from '@/components/requests/RequestRouteStopList';
 import { formatDistanceToNow } from 'date-fns';
 import { headers } from 'next/headers';
-import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getRequestRouteStops } from '@/lib/request-stops';
-
-async function refundRequestAction(formData: FormData) {
-  'use server';
-  await requireRole(['ADMIN']);
-  const id = String(formData.get('id'));
-  const adminUser = await getCurrentUser();
-  if (!adminUser) {
-    throw new Error('Unauthorized');
-  }
-
-  const prisma = getPrisma();
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.deliveryRequest.update({
-        where: { id },
-        data: { status: 'CANCELED' },
-      });
-
-      await closeRequestChat(tx, {
-        deliveryRequestId: id,
-        senderUserId: adminUser.id,
-        senderRole: adminUser.role,
-      });
-    });
-  } catch (error) {
-    console.error('Failed to cancel request:', error);
-  }
-
-  revalidatePath('/admin/requests');
-  revalidatePath(`/admin/requests/${id}`);
-  redirect('/admin/requests');
-}
 
 async function getRequest(id: string) {
   const prisma = getPrisma();
@@ -109,7 +76,7 @@ export default async function AdminRequestDetailPage({
   searchParams
 }: {
   params: { id: string };
-  searchParams?: { id?: string };
+  searchParams?: { id?: string; cancelError?: string };
 }) {
   await requireRole(['ADMIN']);
   const currentUser = await getCurrentUser();
@@ -174,6 +141,7 @@ export default async function AdminRequestDetailPage({
 
   return (
     <OtwPageShell>
+      <QueryPopupAlert message={resolvedSearchParams?.cancelError ?? null} clearParam="cancelError" />
       <OtwSectionHeader
         title="Request Details"
         subtitle="Review customer request, route, and assignment."
@@ -199,14 +167,14 @@ export default async function AdminRequestDetailPage({
               Edit Request
             </OtwButton>
             {!['CANCELED', 'DELIVERED'].includes(request.status) && (
-              <form action={refundRequestAction}>
+              <form action={cancelRequestAction}>
                 <input type="hidden" name="id" value={resolvedId} />
                 <OtwButton 
                   variant="red" 
                   type="submit"
                   className="h-8 text-xs"
                 >
-                  Cancel & Refund
+                  Cancel Request
                 </OtwButton>
               </form>
             )}

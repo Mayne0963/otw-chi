@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Stripe from 'stripe';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from './postgres';
+import { cancelRequestAction } from '@/app/admin/requests/actions';
 import { cancelDeliveryRequest } from '@/lib/delivery-submit';
 import { POST as checkout } from '@/app/api/stripe/delivery-checkout/route';
 import { POST as verify } from '@/app/api/stripe/delivery-verify/route';
@@ -19,6 +20,10 @@ const mocks = vi.hoisted(() => ({
   sessions: { create: vi.fn(), retrieve: vi.fn(), expire: vi.fn() },
   customers: { create: vi.fn() },
   paymentIntents: { create: vi.fn(), retrieve: vi.fn(), cancel: vi.fn() },
+}));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  redirect: (path: string) => { throw new Error(path); },
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: async () => ({ get: mocks.signature }) }));
@@ -325,6 +330,26 @@ describe('cancellation credits', () => {
       status: 'CANCELED', chatEnabled: false, chatClosedAt: expect.any(Date),
     });
     expect(await db.requestMessage.count({ where: { deliveryRequestId: order.id, isSystem: true } })).toBe(1);
+  });
+
+  it('admin cancellation returns miles to the owner and attributes the chat closure to the admin', async () => {
+    const { user, order } = await fixture();
+    expect((await pay(order.id)).status).toBe(200);
+    const form = new FormData();
+    form.set('id', order.id);
+    await expect(cancelRequestAction(form)).rejects.toThrow('Forbidden');
+
+    const adminId = randomUUID();
+    const admin = await db.user.create({
+      data: { id: adminId, email: adminId + '@example.invalid', neonAuthId: adminId, role: 'ADMIN' },
+    });
+    mocks.auth.mockResolvedValue({ data: { user: { id: adminId, email: admin.email } } });
+    await expect(cancelRequestAction(form)).rejects.toThrow(new RegExp(`^/admin/requests/${order.id}$`));
+    expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } }))
+      .toMatchObject({ balanceMiles: 80 });
+    expect(await db.serviceMilesWallet.count({ where: { userId: admin.id } })).toBe(0);
+    expect(await db.requestMessage.findMany({ where: { deliveryRequestId: order.id, isSystem: true } }))
+      .toMatchObject([{ senderUserId: admin.id, senderRole: 'ADMIN' }]);
   });
 
   it('refuses cancellation while a payment is processing', async () => {

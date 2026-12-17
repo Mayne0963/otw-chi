@@ -3,18 +3,29 @@ import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { POST as assign } from '@/app/api/app/requests/assign/route';
 import { POST as status } from '@/app/api/app/requests/[id]/status/route';
+import { assignDriverAction, updateRequestAction } from '@/app/admin/requests/actions';
 import { acceptJob } from '@/app/actions/driver';
 import { acceptDeliveryRequest, markDriverArrived } from '@/lib/driver-lifecycle-core';
 import { db } from './postgres';
 
 const { currentUser } = vi.hoisted(() => ({ currentUser: vi.fn() }));
-vi.mock('@/lib/auth/roles', () => ({ getCurrentUser: currentUser }));
+vi.mock('@/lib/auth/roles', () => ({
+  getCurrentUser: currentUser,
+  async requireRole(allowed: string[]) {
+    const actor = await currentUser();
+    if (!actor || !allowed.includes(actor.role)) throw new Error('Unauthorized');
+    return actor;
+  },
+}));
 vi.mock('@/lib/db', async () => {
   const { db } = await import('./postgres');
   return { getPrisma: () => db, prisma: db };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  redirect: (path: string) => { throw new Error(path); },
+}));
 
 const post = (body: object) => new NextRequest('http://localhost/dispatch', {
   method: 'POST',
@@ -182,4 +193,67 @@ it('leaves historical delivered orders without completion evidence for review', 
   });
   expect((await transition(order.id, 'DELIVERED')).status).toBe(409);
   expect(await db.driverEarnings.count({ where: { driverId: driver.id } })).toBe(0);
+});
+
+
+function adminForm(id: string, status: string, driverId: string | null, notes = '') {
+  const form = new FormData();
+  form.set('id', id);
+  form.set('status', status);
+  form.set('assignedDriverId', driverId ?? '');
+  form.set('notes', notes);
+  return form;
+}
+
+it('blocks inactive and busy assignments from the admin edit form', async () => {
+  const { owner, driver, profile, order } = await fixture('RIDE');
+  const adminId = randomUUID();
+  const admin = await db.user.create({
+    data: { id: adminId, email: adminId + '@example.invalid', neonAuthId: adminId, role: 'ADMIN' },
+  });
+  currentUser.mockResolvedValue(driver);
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id))).rejects.toThrow('Unauthorized');
+  currentUser.mockResolvedValue(admin);
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id))).rejects.toThrow('Dispatch+is+not+active');
+  await db.deliveryRequest.update({ where: { id: order.id }, data: { serviceType: 'FOOD' } });
+  const busy = await db.deliveryRequest.create({
+    data: { userId: owner.id, pickupAddress: 'Fixture', dropoffAddress: 'Fixture', status: 'ASSIGNED',
+      serviceType: 'FOOD', assignedDriverId: profile.id },
+  });
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id))).rejects.toThrow('Driver+already+has+an+active+request');
+  const quickAssign = new FormData();
+  quickAssign.set('id', order.id);
+  quickAssign.set('driverProfileId', profile.id);
+  await expect(assignDriverAction(quickAssign)).rejects.toThrow('Driver+already+has+an+active+request');
+
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+  await db.deliveryRequest.update({ where: { id: busy.id }, data: { status: 'DELIVERED' } });
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id, 'Dispatch note')))
+    .rejects.toThrow(new RegExp(`^/admin/requests/${order.id}$`));
+  expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
+    status: 'ASSIGNED', assignedAt: expect.any(Date), notes: 'Dispatch note',
+  });
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(1);
+});
+
+it('accrues driver earnings through the actual admin completion action', async () => {
+  const { driver, profile, order } = await fixture();
+  const adminId = randomUUID();
+  currentUser.mockResolvedValue(await db.user.create({
+    data: { id: adminId, email: adminId + '@example.invalid', neonAuthId: adminId, role: 'ADMIN' },
+  }));
+  await db.deliveryRequest.update({
+    where: { id: order.id },
+    data: { status: 'EN_ROUTE', assignedDriverId: profile.id, arrivedAt: new Date(), serviceMilesFinal: 10, tipCents: 120 },
+  });
+  await db.driverTimeLog.create({
+    data: { driverId: profile.id, deliveryRequestId: order.id, startTime: new Date(Date.now() - 600000) },
+  });
+  await expect(updateRequestAction(adminForm(order.id, 'DELIVERED', profile.id, 'Completed by dispatch')))
+    .rejects.toThrow(new RegExp(`^/admin/requests/${order.id}$`));
+  expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
+    status: 'DELIVERED', completedAt: expect.any(Date), notes: 'Completed by dispatch',
+  });
+  expect(await db.driverEarnings.findUnique({ where: { driverId: driver.id } })).toMatchObject({ tipCents: 120 });
+  expect(await db.driverTimeLog.count({ where: { deliveryRequestId: order.id, endTime: { not: null } } })).toBe(1);
 });
