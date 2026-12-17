@@ -21,9 +21,14 @@ function applyPasswordToggle(scope: HTMLElement) {
 
     const input = node;
     const isBound = input.dataset.otwPasswordToggleBound === 'true';
-    const isPasswordField = input.type === 'password';
-
-    if (!isPasswordField || isBound) return;
+    if (isBound) {
+      // AuthView can restore the input type during a render. Keep it in sync
+      // with the visibility state chosen through our button.
+      const expectedType = input.dataset.otwPasswordVisible === 'true' ? 'text' : 'password';
+      if (input.type !== expectedType) input.type = expectedType;
+      return;
+    }
+    if (input.type !== 'password') return;
 
     const container = input.parentElement;
     if (!container) return;
@@ -61,11 +66,11 @@ function applyPasswordToggle(scope: HTMLElement) {
     toggleButton.style.lineHeight = '1';
 
     toggleButton.addEventListener('click', () => {
-      const showPassword = input.type === 'password';
+      const showPassword = input.dataset.otwPasswordVisible !== 'true';
+      input.dataset.otwPasswordVisible = String(showPassword);
       input.type = showPassword ? 'text' : 'password';
       toggleButton.textContent = showPassword ? 'Hide' : 'Show';
       toggleButton.setAttribute('aria-label', showPassword ? 'Hide password' : 'Show password');
-      input.focus({ preventScroll: true });
     });
 
     container.appendChild(toggleButton);
@@ -106,6 +111,8 @@ export default function AuthViewWithPasswordToggle({ path }: AuthViewWithPasswor
         if (!(node instanceof HTMLInputElement)) return;
         const input = node;
         input.style.paddingRight = input.dataset.otwOriginalPaddingRight || '';
+        input.type = 'password';
+        delete input.dataset.otwPasswordVisible;
         delete input.dataset.otwPasswordToggleBound;
         delete input.dataset.otwOriginalPaddingRight;
       });
