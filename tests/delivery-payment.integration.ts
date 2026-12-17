@@ -8,6 +8,8 @@ import { POST as verify } from '@/app/api/stripe/delivery-verify/route';
 import { POST as intent } from '@/app/api/stripe/create-payment-intent/route';
 import { POST as overage } from '@/app/api/stripe/create-overage-payment-intent/route';
 import { POST as miles } from '@/app/api/requests/[id]/pay-with-miles/route';
+import { POST as legacyStatus } from '@/app/api/app/requests/[id]/status/route';
+import { NextRequest } from 'next/server';
 import { POST as webhook } from '@/app/api/stripe/webhook/route';
 
 const mocks = vi.hoisted(() => ({
@@ -306,11 +308,37 @@ describe('cancellation credits', () => {
     });
   });
 
+  it('refunds recorded miles once when the legacy endpoint cancels an order', async () => {
+    const { user, order } = await fixture();
+    expect((await pay(order.id)).status).toBe(200);
+    const invoke = () => legacyStatus(
+      new NextRequest('http://localhost/test', { method: 'POST', body: JSON.stringify({ status: 'CANCELED' }) }),
+      { params: Promise.resolve({ id: order.id }) },
+    );
+    const replies = await Promise.all([invoke(), invoke()]);
+    expect(replies.map((r) => r.status)).toEqual([200, 200]);
+    expect(await db.serviceMilesLedger.findMany({
+      where: { deliveryRequestId: order.id, externalRef: `request:${order.id}:CANCEL_REFUND` },
+    })).toMatchObject([{ amount: 12 }]);
+    expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } })).toMatchObject({ balanceMiles: 80 });
+    expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
+      status: 'CANCELED', chatEnabled: false, chatClosedAt: expect.any(Date),
+    });
+    expect(await db.requestMessage.count({ where: { deliveryRequestId: order.id, isSystem: true } })).toBe(1);
+  });
+
   it('refuses cancellation while a payment is processing', async () => {
     const { user, order, session, body } = await fixture();
     expect((await checkout(post(body))).status).toBe(200);
     mocks.sessions.retrieve.mockResolvedValueOnce({ ...session, status: 'complete' });
     await expect(cancelDeliveryRequest(order.id, user.id)).rejects.toThrow('processing');
+    mocks.sessions.retrieve.mockResolvedValueOnce({ ...session, status: 'complete' });
+    const reply = await legacyStatus(
+      new NextRequest('http://localhost/test', { method: 'POST', body: JSON.stringify({ status: 'CANCELED' }) }),
+      { params: Promise.resolve({ id: order.id }) },
+    );
+    expect(reply.status).toBe(409);
+
     expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
       status: 'REQUESTED',
     });

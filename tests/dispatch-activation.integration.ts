@@ -71,7 +71,7 @@ it.each(['RIDE', 'CONCIERGE'] as const)('blocks inactive %s dispatch across assi
   await db.deliveryRequest.update({ where: { id: order.id }, data: { status: 'ASSIGNED' } });
   expect((await transition(order.id, 'PICKED_UP')).status).toBe(503);
   await expect(markDriverArrived(order.id, profile.id, db)).rejects.toThrow('Dispatch is not active');
-  await db.deliveryRequest.update({ where: { id: order.id }, data: { status: 'PICKED_UP' } });
+  await db.deliveryRequest.update({ where: { id: order.id }, data: { status: 'PICKED_UP', arrivedAt: new Date() } });
   expect((await transition(order.id, 'EN_ROUTE')).status).toBe(200);
 });
 
@@ -140,4 +140,46 @@ it('keeps one active order when a driver accepts different jobs through concurre
   expect(await acceptDeliveryRequest(waiting.id, profile.id, db)).toMatchObject({
     id: waiting.id, assignedDriverId: profile.id, status: 'ASSIGNED',
   });
+});
+
+it('completes an assigned delivery once through the public status workflow', async () => {
+  const { driver, profile, order } = await fixture();
+  currentUser.mockResolvedValue(driver);
+  await db.deliveryRequest.update({
+    where: { id: order.id },
+    data: { serviceMilesFinal: 10, deliveryFeeCents: 2900, deliveryFeePaid: true, estimatedMinutes: 20, tipCents: 120 },
+  });
+  expect((await assign(post({ id: order.id, driverProfileId: profile.id }))).status).toBe(200);
+  expect((await transition(order.id, 'PICKED_UP')).status).toBe(200);
+  expect((await transition(order.id, 'EN_ROUTE')).status).toBe(200);
+
+  const replies = await Promise.all([transition(order.id, 'DELIVERED'), transition(order.id, 'DELIVERED')]);
+  expect(replies.map((r) => r.status)).toEqual([200, 200]);
+  expect(await db.deliveryRequest.findUnique({ where: { id: order.id } })).toMatchObject({
+    status: 'DELIVERED', arrivedAt: expect.any(Date), completedAt: expect.any(Date), chatEnabled: false,
+  });
+  const earnings = await db.driverEarnings.findUniqueOrThrow({ where: { driverId: driver.id } });
+  expect(earnings.amountCents).toBeGreaterThan(0);
+  expect(earnings.tipCents).toBe(120);
+  expect(await db.driverProfile.findUnique({ where: { id: profile.id } })).toMatchObject({
+    performanceMetrics: { completedJobs: 1 },
+  });
+  expect((await transition(order.id, 'DELIVERED')).status).toBe(200);
+  expect(await db.driverEarnings.findUnique({ where: { driverId: driver.id } })).toMatchObject({
+    amountCents: earnings.amountCents,
+  });
+  expect(await db.driverTimeLog.count({ where: { deliveryRequestId: order.id, endTime: { not: null } } })).toBe(1);
+  expect(await db.requestMessage.count({ where: { deliveryRequestId: order.id, isSystem: true } })).toBe(2);
+});
+
+
+it('leaves historical delivered orders without completion evidence for review', async () => {
+  const { driver, profile, order } = await fixture();
+  currentUser.mockResolvedValue(driver);
+  await db.deliveryRequest.update({
+    where: { id: order.id },
+    data: { status: 'DELIVERED', assignedDriverId: profile.id },
+  });
+  expect((await transition(order.id, 'DELIVERED')).status).toBe(409);
+  expect(await db.driverEarnings.count({ where: { driverId: driver.id } })).toBe(0);
 });

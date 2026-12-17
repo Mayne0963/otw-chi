@@ -3,6 +3,8 @@ export const runtime = 'nodejs';
 import { NextResponse, NextRequest } from 'next/server';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
+import { DeliveryLifecycleConflict, completeDeliveryRequest, markDriverArrived, markDriverDepartedPickup } from '@/lib/driver-lifecycle-core';
+import { DeliveryCancellationConflict, cancelDeliveryRequest } from '@/lib/delivery-submit';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { assertDriverAssignmentCapacity, DriverCapacityError } from '@/lib/driver-assignment';
@@ -12,7 +14,6 @@ import {
 } from '@/lib/request-payment';
 import {
   createSystemRequestMessage,
-  DELIVERED_CHAT_CLOSED_MESSAGE,
   DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,
 } from '@/lib/request-chat';
 
@@ -58,7 +59,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         overageMiles: true,
         overageStatus: true,
         dispatchAt: true,
-        chatClosedAt: true,
         assignedDriver: {
           select: {
             userId: true,
@@ -81,12 +81,31 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (actor.role !== 'ADMIN' && !ownerTransition && !driverTransition) {
       return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
-    if (!canTransition(from, to)) {
+    const isTerminalReplay = from === to &&
+      (to === DeliveryRequestStatus.CANCELED || to === DeliveryRequestStatus.DELIVERED);
+    if (!isTerminalReplay && !canTransition(from, to)) {
       return NextResponse.json({ success: false, error: `Invalid transition ${from} -> ${to}` }, { status: 400 });
     }
     if ((to === DeliveryRequestStatus.REQUESTED || to === DeliveryRequestStatus.ASSIGNED ||
         to === DeliveryRequestStatus.PICKED_UP) && !deliveryDispatchActive(request)) {
       return NextResponse.json({ success: false, error: DELIVERY_DISPATCH_INACTIVE }, { status: 503 });
+    }
+    if (to === DeliveryRequestStatus.CANCELED) {
+      const result = await cancelDeliveryRequest(id, request.userId, actor);
+      return NextResponse.json({ success: true, request: result.request });
+    }
+    if (to === DeliveryRequestStatus.PICKED_UP || to === DeliveryRequestStatus.EN_ROUTE ||
+        to === DeliveryRequestStatus.DELIVERED) {
+      if (!request.assignedDriverId) {
+        return NextResponse.json({ success: false, error: 'An assigned driver is required' }, { status: 409 });
+      }
+      if (to === DeliveryRequestStatus.DELIVERED) {
+        const result = await completeDeliveryRequest(id, request.assignedDriverId, prisma);
+        return NextResponse.json({ success: true, request: result.request });
+      }
+      const advance = to === DeliveryRequestStatus.PICKED_UP ? markDriverArrived : markDriverDepartedPickup;
+      const updated = await advance(id, request.assignedDriverId, prisma);
+      return NextResponse.json({ success: true, request: updated });
     }
     if (to === DeliveryRequestStatus.ASSIGNED && !request.assignedDriverId) {
       return NextResponse.json(
@@ -127,9 +146,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         data: {
           status: to,
           ...(to === DeliveryRequestStatus.ASSIGNED ? { assignedAt: now, chatEnabled: true, chatClosedAt: null } : {}),
-          ...(to === DeliveryRequestStatus.DELIVERED || to === DeliveryRequestStatus.CANCELED
-            ? { chatEnabled: false, chatClosedAt: request.chatClosedAt ?? now }
-            : {}),
         },
       });
       if (transition.count !== 1) return null;
@@ -145,14 +161,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           messageText: DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,
         });
       }
-      if ((to === DeliveryRequestStatus.DELIVERED || to === DeliveryRequestStatus.CANCELED) && !request.chatClosedAt) {
-        await createSystemRequestMessage(tx, {
-          deliveryRequestId: request.id,
-          senderUserId: actor.id,
-          senderRole: actor.role,
-          messageText: DELIVERED_CHAT_CLOSED_MESSAGE,
-        });
-      }
       return tx.deliveryRequest.findUniqueOrThrow({ where: { id } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     if (!updated) {
@@ -164,7 +172,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (e instanceof DriverCapacityError) {
       return NextResponse.json({ success: false, error: e.message }, { status: 400 });
     }
-    const message = e instanceof Error ? e.message : 'Server error';
-    return NextResponse.json({ success: false, error: message }, { status: 500 });
+    if (e instanceof DeliveryLifecycleConflict || e instanceof DeliveryCancellationConflict) {
+      return NextResponse.json({ success: false, error: e.message }, { status: 409 });
+    }
+    return NextResponse.json({ success: false, error: 'Unable to update this request' }, { status: 500 });
   }
 }

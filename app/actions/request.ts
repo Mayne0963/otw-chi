@@ -14,7 +14,6 @@ import { resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import { cancelDeliveryRequest, submitDeliveryRequest } from '@/lib/delivery-submit';
 import { purgeExpiredPickupPassForRequest } from '@/lib/pickup-pass';
-import { closeRequestChat } from '@/lib/request-chat';
 import { bookingLocations, getBookingRoad } from "@/lib/booking-route";
 import { buildOtwTrueJobSiteBusinessValidationAddress, syncOtwTrueEmployeeAccessForUser, isOtwTrueBenefitType } from '@/lib/otw-true';
 import { revalidatePath } from 'next/cache';
@@ -58,12 +57,7 @@ export async function cancelOrderAction(orderId: string) {
       throw new Error('Order cannot be canceled in current status');
     }
 
-    await cancelDeliveryRequest(orderId, user.id);
-    await closeRequestChat(prisma, {
-      deliveryRequestId: orderId,
-      senderUserId: user.id,
-      senderRole: user.role,
-    });
+    await cancelDeliveryRequest(orderId, user.id, user);
     revalidatePath(`/order/${orderId}`);
     revalidatePath(`/requests/${orderId}`);
     revalidatePath('/requests');

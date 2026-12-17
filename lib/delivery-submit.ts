@@ -1,3 +1,4 @@
+import { closeRequestChat } from './request-chat';
 import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { checkBooking } from './booking-replay';
@@ -23,6 +24,7 @@ import {
   ServiceMilesTransactionType,
   type DeliveryRequest,
   type ServiceType,
+  type Role,
 } from '@prisma/client';
 
 export interface SubmitDeliveryRequestInput {
@@ -625,7 +627,9 @@ function waitForTransactionRetry(attempt: number) {
   return new Promise((resolve) => setTimeout(resolve, 15 * 2 ** (attempt - 1) + Math.random() * 15));
 }
 
-export async function cancelDeliveryRequest(requestId: string, userId: string) {
+export class DeliveryCancellationConflict extends Error {}
+
+export async function cancelDeliveryRequest(requestId: string, userId: string, chatActor?: { id: string; role: Role }) {
   const pending = await prisma.deliveryRequest.findFirst({
     where: { id: requestId, userId },
     select: {
@@ -633,18 +637,18 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
       deliveryFeePaid: true, overageStatus: true, overagePaymentIntentId: true,
     },
   });
-  if (!pending) throw new Error('Request not found');
+  if (!pending) throw new DeliveryCancellationConflict('Request not found');
   if (pending.completedAt || pending.status === DeliveryRequestStatus.DELIVERED) {
-    throw new Error('Completed requests cannot be canceled');
+    throw new DeliveryCancellationConflict('Completed requests cannot be canceled');
   }
   if (pending.status !== DeliveryRequestStatus.CANCELED) {
     if (!pending.deliveryFeePaid &&
         !(await releaseCardAttempt(requestId, pending.deliveryCheckoutSessionId, pending.deliveryPaymentIntentId, 'delivery_fee'))) {
-      throw new Error('A delivery payment is processing. Refresh the request before canceling.');
+      throw new DeliveryCancellationConflict('A delivery payment is processing. Refresh the request before canceling.');
     }
     if (pending.overageStatus !== OverageStatus.PAID &&
         !(await releaseCardAttempt(requestId, null, pending.overagePaymentIntentId, 'overage_payment'))) {
-      throw new Error('An overage payment is processing. Refresh the request before canceling.');
+      throw new DeliveryCancellationConflict('An overage payment is processing. Refresh the request before canceling.');
     }
   }
   const cancel = () => prisma.$transaction(
@@ -660,19 +664,20 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
         },
       });
 
-      if (!request) throw new Error('Request not found');
+      if (!request) throw new DeliveryCancellationConflict('Request not found');
       if (request.completedAt || request.status === DeliveryRequestStatus.DELIVERED) {
-        throw new Error('Completed requests cannot be canceled');
+        throw new DeliveryCancellationConflict('Completed requests cannot be canceled');
       }
 
       if (request.status === DeliveryRequestStatus.CANCELED) {
-        return { request, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
+        const previous = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
+        return { request: previous, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
       }
 
       if (request.deliveryCheckoutSessionId !== pending.deliveryCheckoutSessionId ||
           request.deliveryPaymentIntentId !== pending.deliveryPaymentIntentId ||
           request.overagePaymentIntentId !== pending.overagePaymentIntentId) {
-        throw new Error('Payment changed. Refresh the request before canceling.');
+        throw new DeliveryCancellationConflict('Payment changed. Refresh the request before canceling.');
       }
 
       // Only reverse actual wallet movements. A quote, card payment, or unlimited
@@ -716,10 +721,17 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
         },
         data: { status: DeliveryRequestStatus.CANCELED },
       });
+      if (cancelled.count === 1) {
+        await closeRequestChat(tx, {
+          deliveryRequestId: requestId,
+          senderUserId: chatActor?.id ?? userId,
+          senderRole: chatActor?.role ?? request.user.role,
+        });
+      }
       const updatedRequest = await tx.deliveryRequest.findUnique({
         where: { id: requestId },
       });
-      if (!updatedRequest) throw new Error('Request not found');
+      if (!updatedRequest) throw new DeliveryCancellationConflict('Request not found');
       if (cancelled.count !== 1) {
         return { request: updatedRequest, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
       }
