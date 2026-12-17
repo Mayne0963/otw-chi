@@ -7,6 +7,7 @@ const requiredTables = [
   'MembershipPlan',
   'MembershipSubscription',
   'DeliveryRequest',
+  'BookingAcknowledgement',
   'PaymentTransaction',
   'StripeWebhookEvent',
 ];

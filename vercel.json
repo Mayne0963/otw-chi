@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/driver-tiers",
       "schedule": "0 0 * * 1"
+    },
+    {
+      "path": "/api/cron/booking-acknowledgements",
+      "schedule": "0 11 * * *"
     }
   ],
   "installCommand": "corepack pnpm install --frozen-lockfile",

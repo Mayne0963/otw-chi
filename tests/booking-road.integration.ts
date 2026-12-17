@@ -5,6 +5,8 @@ import { db } from './postgres';
 import { POST as quote } from '@/app/api/delivery-requests/quote/route';
 import { POST as submit } from '@/app/api/delivery-requests/submit/route';
 import { POST as order } from '@/app/api/requests/route';
+import { deliverBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
+import { GET as drainAcknowledgements } from '@/app/api/cron/booking-acknowledgements/route';
 import { createRequestAction } from '@/app/actions/request';
 import { POST as draft } from '@/app/api/app/requests/route';
 
@@ -54,9 +56,10 @@ vi.mock('@/lib/otw-true', async (original) => ({
 }));
 vi.mock('@/lib/services/zapier', () => ({ sendZapierWebhook: mocks.notify }));
 vi.mock('@/lib/otw-slack', () => ({ canSendSlackOtwRequestAlerts: () => false }));
-vi.mock('@/lib/email/transactional', () => ({ canSendTransactionalEmails: () => true }));
-vi.mock('@/lib/customer-acknowledgements', () => ({
-  sendDeliveryRequestAcknowledgementEmail: mocks.email,
+vi.mock('@/lib/email/transactional', async (original) => ({
+  ...await original<typeof import('@/lib/email/transactional')>(),
+  canSendTransactionalEmails: () => true,
+  sendTransactionalEmail: mocks.email,
 }));
 
 const post = (body: object, key: string = randomUUID()) =>
@@ -111,6 +114,8 @@ async function getQuote() {
 
 beforeEach(async () => {
   vi.resetAllMocks();
+  mocks.email.mockResolvedValue('fixture-provider-message');
+  vi.stubEnv('OTW_SYNTHETIC_STAGING', 'false');
   vi.stubEnv('HERE_API_KEY', 'fixture-only');
   vi.stubEnv('SERVICE_MILES_QUOTE_SECRET', 'fixture-only');
   vi.stubEnv('OTW_DISPATCH_BASE_LAT', '41');
@@ -391,4 +396,44 @@ it('rejects an incomplete multi-stop route instead of pricing only the first sec
   });
   expect((await quote(post(memberInput))).status).toBe(503);
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+
+
+it('retains failed acknowledgements and retries the same payload once on concurrent workers', async () => {
+  mocks.email.mockRejectedValueOnce(new Error('Synthetic provider timeout'));
+  const response = await order(post(request));
+  const { id } = await response.json();
+  expect(id).toEqual(expect.any(String));
+  const job = await db.bookingAcknowledgement.findUniqueOrThrow({ where: { requestId: id } });
+  expect(job).toMatchObject({ status: 'PENDING', attempts: 1, lastError: 'transport_error' });
+
+  await db.bookingAcknowledgement.update({
+    where: { requestId: id }, data: { availableAt: new Date(Date.now() - 1000) },
+  });
+  vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret');
+  const run = () => drainAcknowledgements(new Request('http://localhost/cron', {
+    headers: { authorization: 'Bearer synthetic-cron-secret' },
+  }));
+  const drains = await Promise.all([run(), run()]);
+  expect(drains.map((reply) => reply.status)).toEqual([200, 200]);
+  expect(mocks.email).toHaveBeenCalledTimes(2);
+  expect(mocks.email.mock.calls[1][0]).toEqual(mocks.email.mock.calls[0][0]);
+  expect(await db.bookingAcknowledgement.findUnique({ where: { requestId: id } })).toMatchObject({
+    status: 'SENT', attempts: 2, providerMessageId: 'fixture-provider-message', payload: {},
+  });
+});
+
+it('does not send a message after the provider retry window or authorize an anonymous drain', async () => {
+  mocks.email.mockRejectedValueOnce(new Error('Synthetic provider timeout'));
+  const response = await order(post(request));
+  const { id } = await response.json();
+  const job = await db.bookingAcknowledgement.findUniqueOrThrow({ where: { requestId: id } });
+  const overdue = new Date(job.firstAttemptAt!.getTime() + 24 * 60 * 60 * 1000);
+  await deliverBookingAcknowledgement(id, overdue);
+  expect(mocks.email).toHaveBeenCalledTimes(1);
+  expect(await db.bookingAcknowledgement.findUnique({ where: { requestId: id } })).toMatchObject({
+    status: 'REVIEW', attempts: 1, lastError: 'retry_window_closed', payload: {},
+  });
+  vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret');
+  expect((await drainAcknowledgements(new Request('http://localhost/cron'))).status).toBe(401);
 });

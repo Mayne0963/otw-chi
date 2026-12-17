@@ -567,6 +567,7 @@ model DeliveryRequest {
   receiptVerificationId String?  // latest linked receipt
   confirmationId      String? // linked confirmation record
   isLocked            Boolean      @default(false)
+  bookingAcknowledgement BookingAcknowledgement?
   messages            RequestMessage[]
   lockedAt            DateTime?
   lockReason          String?
@@ -582,6 +583,21 @@ model DeliveryRequest {
   @@index([dispatchAt])
   @@index([otwTrueEmployeeId])
   @@unique([userId, idempotencyKey])
+}
+
+model BookingAcknowledgement {
+  requestId         String          @id
+  request           DeliveryRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  payload           Json
+  status            String          @default("PENDING")
+  attempts          Int             @default(0)
+  availableAt       DateTime        @default(now())
+  firstAttemptAt    DateTime?
+  providerMessageId String?
+  lastError         String?
+  sentAt            DateTime?
+
+  @@index([status, availableAt])
 }
 
 model OtwTrueEmployee {

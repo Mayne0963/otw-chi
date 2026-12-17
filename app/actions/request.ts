@@ -1,5 +1,6 @@
 'use server';
 
+import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
 import { z } from 'zod';
 import { bookingAttempt,createFeeBooking,findBooking } from '@/lib/booking-replay';
@@ -209,6 +210,7 @@ export async function createRequestAction(formData: FormData) {
       });
   const created=booking.request;
   if(booking.replayed) return resume(created);
+  await tryBookingAcknowledgement(created.id);
 
   let effectivePaymentRequired = hasActivePlan
     ? Boolean(created.paymentRequired)

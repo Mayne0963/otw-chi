@@ -1,3 +1,4 @@
+import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { closeRequestChat } from './request-chat';
 import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
@@ -562,6 +563,8 @@ export async function submitDeliveryRequest(
           },
         });
       }
+
+      await queueBookingAcknowledgement(tx, request);
 
       return {
         request,

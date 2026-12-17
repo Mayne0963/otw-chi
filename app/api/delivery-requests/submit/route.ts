@@ -1,3 +1,4 @@
+import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -13,8 +14,6 @@ import {
   syncOtwTrueEmployeeAccessForUser,
 } from '@/lib/otw-true';
 import { bookingAddress, bookingLocations } from '@/lib/booking-route';
-import { canSendTransactionalEmails } from '@/lib/email/transactional';
-import { sendDeliveryRequestAcknowledgementEmail } from '@/lib/customer-acknowledgements';
 
 export const runtime = 'nodejs';
 
@@ -227,25 +226,7 @@ export async function POST(req: Request) {
       });
     }
 
-    if (!result.replayed && user.email && canSendTransactionalEmails()) {
-      try {
-        await sendDeliveryRequestAcknowledgementEmail({
-          toEmail: user.email,
-          customerName: user.name,
-          requestId: result.request.id,
-          serviceType: parsed.data.serviceType,
-          pickupAddress: pickupLocation.address,
-          dropoffAddress: effectiveDropoffAddress,
-          scheduledFor,
-          notes: parsed.data.notes,
-        });
-      } catch {
-        console.error(
-          '[OTW DELIVERY REQUESTS] Failed to send customer acknowledgment email.',
-          result.request.id,
-        );
-      }
-    }
+    if (!result.replayed) await tryBookingAcknowledgement(result.request.id);
 
     return NextResponse.json(
       {

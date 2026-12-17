@@ -1,3 +1,4 @@
+import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { createHash } from 'node:crypto';
 import type { DeliveryRequest, Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -44,12 +45,16 @@ export async function createFeeBooking(
   },
 ) {
   try {
-    const request = await getPrisma().deliveryRequest.create({
-      data: {
-        ...data,
-        idempotencyKey: attempt.idempotencyKey,
-        quoteBreakdown: { ...data.quoteBreakdown, bookingFingerprint: attempt.fingerprint },
-      },
+    const request = await getPrisma().$transaction(async (tx) => {
+      const created = await tx.deliveryRequest.create({
+        data: {
+          ...data,
+          idempotencyKey: attempt.idempotencyKey,
+          quoteBreakdown: { ...data.quoteBreakdown, bookingFingerprint: attempt.fingerprint },
+        },
+      });
+      await queueBookingAcknowledgement(tx, created);
+      return created;
     });
     return { request, replayed: false };
   } catch (error) {
