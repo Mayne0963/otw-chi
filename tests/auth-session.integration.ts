@@ -124,3 +124,21 @@ it.each([
   expect(JSON.parse(options.body)).toEqual(body);
   expect(new Headers(options.headers).get('origin')).toBe(origin);
 });
+
+it('preserves the provider rejection without setting a session cookie for an unusable reset token', async () => {
+  const providerError = { code: 'INVALID_TOKEN', message: 'Invalid token' };
+  upstream.fetch.mockResolvedValue(Response.json(providerError, { status: 400 }));
+  const origin = 'https://staging.example.invalid';
+  const response = await proxyAuth(
+    new NextRequest(origin + '/api/auth/reset-password', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'synthetic-unusable-token', newPassword: 'fixture-password-only' }),
+    }),
+    { params: Promise.resolve({ path: ['reset-password'] }) },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual(providerError);
+  expect(response.headers.get('set-cookie')).toBeNull();
+});
