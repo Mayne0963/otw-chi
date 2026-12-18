@@ -69,6 +69,10 @@ export function stagingEnvironmentErrors(env) {
     errors.push('Staging invoice drafts require OTW_STAGING_BUSINESS_STRIPE_DRAFTS, sandbox credentials and an expiry timestamp.');
   }
 
+  if (env.OTW_BUSINESS_AGREEMENTS_ACTIVE === 'true' && env.OTW_STAGING_BUSINESS_AGREEMENTS !== 'true') {
+    errors.push('Hosted agreement testing requires OTW_STAGING_BUSINESS_AGREEMENTS.');
+  }
+
   const allowMembershipTests = env.OTW_STAGING_STRIPE_CHECKOUT === 'true';
   if (env.OTW_MEMBERSHIP_SALES_ACTIVE !== String(allowMembershipTests)) {
     errors.push('OTW_MEMBERSHIP_SALES_ACTIVE must match OTW_STAGING_STRIPE_CHECKOUT in staging.');

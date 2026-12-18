@@ -929,6 +929,11 @@ function InvoiceRequestsCard({ invoiceRequests }: { invoiceRequests: BusinessInv
                     </td>
                     <td className="px-4 py-3">
                       <InvoiceRequestActionsCell request={request} />
+                      {request.userId && request.status === 'CONVERTED' && (
+                        <OtwButton as="a" href={`/admin/memberships/agreements/${request.id}`} variant="outline" size="sm" className="mt-2">
+                          Business agreement
+                        </OtwButton>
+                      )}
                     </td>
                   </tr>
                 );

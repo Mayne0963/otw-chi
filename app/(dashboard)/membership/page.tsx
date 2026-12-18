@@ -81,6 +81,11 @@ export default async function MembershipPage() {
         title="Membership Plans"
         subtitle="Upgrade your OTW experience with exclusive benefits."
       />
+      {user && (
+        <Link href="/membership/agreements" className="mb-4 inline-block text-sm underline">
+          Business agreements
+        </Link>
+      )}
       <div className="mt-4">
         <Link
           href="/pricing/compare"

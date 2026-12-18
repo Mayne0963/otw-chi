@@ -419,10 +419,40 @@ model BusinessMembershipInvoiceRequest {
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  agreements BusinessMembershipAgreement[]
+
   @@index([status, createdAt])
   @@index([invoiceWorkflowType])
   @@index([planName])
   @@index([userId])
+}
+
+model BusinessMembershipAgreement {
+  id                 String   @id @default(cuid())
+  invoiceRequestId   String
+  version            Int
+  testMode           Boolean
+  ownerUserId        String
+  businessLegalName  String
+  planName           String
+  monthlyAmountCents Int
+  termMonths         Int
+  monthlyLimit       Int?
+  serviceUnit        String?
+  terms              String   @db.Text
+  digest             String
+  expiresAt          DateTime
+  publishedByUserId  String
+  publishedAt        DateTime @default(now())
+  withdrawnAt        DateTime?
+  withdrawnByUserId  String?
+  acceptedAt         DateTime?
+  acceptedByUserId   String?
+  signerName         String?
+
+  invoiceRequest BusinessMembershipInvoiceRequest @relation(fields: [invoiceRequestId], references: [id])
+
+  @@unique([invoiceRequestId, testMode, version], map: "BusinessMembershipAgreement_request_mode_version_key")
 }
 
 model DriverProfile {
