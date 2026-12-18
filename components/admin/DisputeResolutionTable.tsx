@@ -19,10 +19,12 @@ type DisputeRow = {
   disputedItems: Array<{ itemKey?: string; name?: string; qtyDisputed?: number; reason?: string; details?: string }>;
   resolutionNotes: string | null;
   refundAmount: string | null;
+  refundSubmission: { stripeRefundId: string | null } | null;
 };
 
 type Props = {
   disputes: DisputeRow[];
+  refundSubmissionEnabled: boolean;
 };
 
 type Resolution = 'APPROVED' | 'DENIED' | 'NEEDS_INFO';
@@ -63,7 +65,7 @@ function isPositiveAmount(value: string): boolean {
   return /^\d{1,10}(\.\d{1,2})?$/.test(normalized) && amount > 0;
 }
 
-export default function DisputeResolutionTable({ disputes }: Props) {
+export default function DisputeResolutionTable({ disputes, refundSubmissionEnabled }: Props) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [notesById, setNotesById] = useState<Record<string, string>>({});
@@ -158,6 +160,35 @@ export default function DisputeResolutionTable({ disputes }: Props) {
         ...prev,
         [dispute.id]: error instanceof Error ? error.message : 'Failed to resolve dispute',
       }));
+    } finally {
+      setPendingId(null);
+    }
+  };
+
+  const refundAction = async (dispute: DisputeRow, action: 'submit' | 'reconcile') => {
+    if (action === 'submit' && !window.confirm(`Submit the approved $${dispute.refundAmount} card refund to Stripe?`)) return;
+
+    setPendingId(dispute.id);
+    setErrorById((prev) => ({ ...prev, [dispute.id]: '' }));
+    setStatusById((prev) => ({ ...prev, [dispute.id]: '' }));
+    try {
+      const response = await fetch(`/api/admin/disputes/${dispute.id}/refund`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const result = await response.json();
+      const messages: Record<string, string> = {
+        disabled: 'Card refund submission is disabled.',
+        unavailable: 'A current audited approval or refund submission is required.',
+        unverified_payment: 'A matching refundable Stripe card payment could not be verified.',
+        existing_refund: 'This charge already has refund activity. Reconcile it in Stripe.',
+        needs_reconciliation: 'The result needs reconciliation. Check Stripe before taking further action.',
+        provider_recorded: `Stripe refund status ${result.providerStatus ?? 'unavailable'}.`,
+      };
+      const message = messages[result.outcome] ?? 'The refund request could not be processed.';
+      (response.ok ? setStatusById : setErrorById)((prev) => ({ ...prev, [dispute.id]: message }));
+    } catch {
+      setErrorById((prev) => ({ ...prev, [dispute.id]: 'The result is unavailable. Check Stripe before taking further action.' }));
     } finally {
       setPendingId(null);
     }
@@ -332,6 +363,20 @@ export default function DisputeResolutionTable({ disputes }: Props) {
               <div className="mt-3 space-y-1 text-sm text-white/80">
                 {dispute.refundAmount && <p>Approved refund amount ${dispute.refundAmount}</p>}
                 {dispute.resolutionNotes && <p>{dispute.resolutionNotes}</p>}
+                {dispute.refundSubmission?.stripeRefundId && <p>Stripe refund {dispute.refundSubmission.stripeRefundId}</p>}
+                {dispute.refundSubmission && !dispute.refundSubmission.stripeRefundId && <p>Waiting for Stripe reconciliation.</p>}
+                {(dispute.refundSubmission || statusById[dispute.id]) && dispute.disputeStatus === 'RESOLVED_APPROVED' && (
+                  <OtwButton variant="outline" disabled={isPending} onClick={() => refundAction(dispute, 'reconcile')}>
+                    Check Stripe Refund
+                  </OtwButton>
+                )}
+                {refundSubmissionEnabled && dispute.disputeStatus === 'RESOLVED_APPROVED' &&
+                  !dispute.refundSubmission && !statusById[dispute.id] && (
+                    <OtwButton variant="gold" disabled={isPending} onClick={() => refundAction(dispute, 'submit')}>
+                      Submit Card Refund
+                    </OtwButton>
+                  )}
+
               </div>
             )}
 

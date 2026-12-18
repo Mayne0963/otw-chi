@@ -79,3 +79,17 @@ it('rejects production builds from the staging branch before inspecting credenti
     VERCEL_GIT_COMMIT_REF: env.VERCEL_GIT_COMMIT_REF,
   })).toEqual(['The OTW staging branch can only deploy to Preview. Use the reviewed release branch for production.']);
 });
+
+it('requires explicit and independent staging controls for card refunds', () => {
+  const sandbox = {
+    ...env,
+    OTW_STRIPE_DELIVERY_REFUNDS_ACTIVE: 'true',
+    OTW_STAGING_STRIPE_REFUNDS: 'true',
+    OTW_STAGING_STRIPE_VALID_UNTIL: '2099-01-01T00:00:00Z',
+  };
+  expect(stagingEnvironmentErrors(sandbox)).toEqual([]);
+  expect(stagingEnvironmentErrors({ ...sandbox, OTW_STAGING_STRIPE_REFUNDS: 'false' }))
+    .toEqual([expect.stringContaining('OTW_STAGING_STRIPE_REFUNDS')]);
+  expect(stagingEnvironmentErrors({ ...sandbox, STRIPE_SECRET_KEY: 'sk_test_unconfigured' }))
+    .toEqual([expect.stringContaining('sandbox credentials')]);
+});

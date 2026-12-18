@@ -15,6 +15,14 @@ A new Stripe payment reference identifies an invoice, payment intent, or a check
 
 Open Admin → Disputes and verify the order and evidence before recording a decision. For an approval, the amount must be positive, use at most two decimal places and fit within the recorded order total. An unavailable order total blocks amount approval. Administrators can deny the dispute or request more information with notes. If the evidence changes while a decision is pending, refresh and review the new evidence. The decision and audit entry commit together, and resolved disputes retain the original outcome and evidence. A refund approval records an internal decision. Use provider refund evidence to identify money returned to the customer.
 
+## Card refund submission
+
+Delivery card refund submission defaults off. Apply migration 20261218000100_delivery_refund_submission on the reviewed target before enabling OTW_STRIPE_DELIVERY_REFUNDS_ACTIVE. Synthetic Preview also requires OTW_STAGING_STRIPE_REFUNDS, a test-mode key and an unexpired OTW_STAGING_STRIPE_VALID_UNTIL. Enabling on a live deployment requires explicit owner authorization and live key verification. Keep the provider webhook events below subscribed so refund status and balance evidence reach the financial ledger.
+
+In Admin → Disputes, submit a card refund only from a versioned approval with audited evidence. The handler checks that exactly one settled USD checkout or delivery fee matches the order and owner, and that Stripe confirms a captured platform card charge of the same amount. Previous refund activity, manually resolved historical cases, disputed charges and ambiguous payments require separate reconciliation. Coordinate provider dashboard refunds with the application to avoid making parallel decisions for the same charge.
+
+If submission returns an uncertain result, check the state with Check Stripe Refund. It only reads provider evidence and links a matching refund. The local reservation prevents another submission even if Stripe timed out or the response was lost. Missing or multiple matches require review of the charge and Stripe request log. Do not remove reservations or send a replacement refund while the outcome is uncertain. On rollback turn the submit flag off and retain reservations, audit records and the provider ledger.
+
 ## Refund evidence
 
 After applying migration 20261217000200_stripe_refund_ledger in the reviewed environment, subscribe the Stripe webhook endpoint to refund.created, refund.updated and refund.failed. Keep its existing charge.refunded subscription for delivery receipt audits. Configure the sandbox endpoint first and verify invalid signatures, distinct partial refunds on one charge, same-event retry, concurrent distinct-event retry and later refund failure. Confirm one row per refund reference and compare the amount, currency and status to Stripe.

@@ -1100,11 +1100,25 @@ model OrderConfirmation {
   deliveryRequest      DeliveryRequest     @relation(fields: [deliveryRequestId], references: [id])
   receiptVerification  ReceiptVerification? @relation(fields: [receiptVerificationId], references: [id])
   auditLogs            AuditLog[]
+  refundSubmission     DeliveryRefundSubmission?
 
   @@index([userId])
   @@index([disputeStatus])
   @@index([createdAt])
   @@index([receiptVerificationId])
+}
+
+model DeliveryRefundSubmission {
+  confirmationId  String   @id
+  chargeId        String   @unique
+  paymentIntentId String   @unique
+  amountCents     Int
+  livemode        Boolean
+  requestedById   String
+  stripeRefundId  String?  @unique
+  createdAt       DateTime @default(now())
+
+  confirmation OrderConfirmation @relation(fields: [confirmationId], references: [id])
 }
 
 model AuditLog {

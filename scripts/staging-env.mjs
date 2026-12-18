@@ -55,6 +55,13 @@ export function stagingEnvironmentErrors(env) {
     if (env[key] === 'true') errors.push(`${key} must be disabled in hosted staging.`);
   }
 
+  if (env.OTW_STRIPE_DELIVERY_REFUNDS_ACTIVE === 'true' &&
+      (env.OTW_STAGING_STRIPE_REFUNDS !== 'true' ||
+        !Number.isFinite(Date.parse(env.OTW_STAGING_STRIPE_VALID_UNTIL ?? '')) ||
+        env.STRIPE_SECRET_KEY?.includes('unconfigured'))) {
+    errors.push('Staging card refunds require OTW_STAGING_STRIPE_REFUNDS, sandbox credentials and an expiry timestamp.');
+  }
+
   const allowMembershipTests = env.OTW_STAGING_STRIPE_CHECKOUT === 'true';
   if (env.OTW_MEMBERSHIP_SALES_ACTIVE !== String(allowMembershipTests)) {
     errors.push('OTW_MEMBERSHIP_SALES_ACTIVE must match OTW_STAGING_STRIPE_CHECKOUT in staging.');
