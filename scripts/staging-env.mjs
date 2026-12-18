@@ -62,6 +62,13 @@ export function stagingEnvironmentErrors(env) {
     errors.push('Staging card refunds require OTW_STAGING_STRIPE_REFUNDS, sandbox credentials and an expiry timestamp.');
   }
 
+  if (env.OTW_BUSINESS_STRIPE_DRAFTS_ACTIVE === 'true' &&
+      (env.OTW_STAGING_BUSINESS_STRIPE_DRAFTS !== 'true' ||
+        !Number.isFinite(Date.parse(env.OTW_STAGING_STRIPE_VALID_UNTIL ?? '')) ||
+        env.STRIPE_SECRET_KEY?.includes('unconfigured'))) {
+    errors.push('Staging invoice drafts require OTW_STAGING_BUSINESS_STRIPE_DRAFTS, sandbox credentials and an expiry timestamp.');
+  }
+
   const allowMembershipTests = env.OTW_STAGING_STRIPE_CHECKOUT === 'true';
   if (env.OTW_MEMBERSHIP_SALES_ACTIVE !== String(allowMembershipTests)) {
     errors.push('OTW_MEMBERSHIP_SALES_ACTIVE must match OTW_STAGING_STRIPE_CHECKOUT in staging.');

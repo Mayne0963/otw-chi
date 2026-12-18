@@ -93,3 +93,15 @@ it('requires explicit and independent staging controls for card refunds', () => 
   expect(stagingEnvironmentErrors({ ...sandbox, STRIPE_SECRET_KEY: 'sk_test_unconfigured' }))
     .toEqual([expect.stringContaining('sandbox credentials')]);
 });
+
+it('requires explicit business invoice draft staging controls', () => {
+  const sandbox = {
+    ...env,
+    OTW_BUSINESS_STRIPE_DRAFTS_ACTIVE: 'true',
+    OTW_STAGING_BUSINESS_STRIPE_DRAFTS: 'true',
+    OTW_STAGING_STRIPE_VALID_UNTIL: '2099-01-01T00:00:00Z',
+  };
+  expect(stagingEnvironmentErrors(sandbox)).toEqual([]);
+  expect(stagingEnvironmentErrors({ ...sandbox, OTW_STAGING_BUSINESS_STRIPE_DRAFTS: 'false' }))
+    .toEqual([expect.stringContaining('OTW_STAGING_BUSINESS_STRIPE_DRAFTS')]);
+});
