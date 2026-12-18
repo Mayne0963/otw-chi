@@ -5,6 +5,8 @@ import { getPrisma } from '@/lib/db';
 import { businessAgreementsActive, businessAgreementTestMode } from '@/lib/business-membership-agreement';
 import { businessStripeDraftAmount } from '@/lib/business-membership-invoice-draft';
 import { publishBusinessAgreementAction, withdrawBusinessAgreementAction } from '@/app/actions/business-membership-agreement';
+import { releaseBusinessMembershipInvoiceAction } from '@/app/actions/business-membership-invoice-delivery';
+import { businessInvoiceDeliveryActive } from '@/lib/business-membership-invoice-delivery';
 import { prismaTransactionErrorCode } from '@/lib/prisma-transaction-error';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
@@ -20,6 +22,10 @@ const messages = {
   disabled: 'Agreement publishing is disabled.',
   unavailable: 'An account-owned request with a prepared billing workflow is required.',
   invalid: 'Check the approved terms, expiry, price and service limit.',
+  'invoice-released': 'The invoice is available in the account owner’s membership portal.',
+  'invoice-disabled': 'Invoice release is disabled.',
+  'invoice-unavailable': 'A matching Stripe draft and accepted agreement are required.',
+  'invoice-review': 'Check the Stripe invoice. A pending release can be reconciled from this page.',
 } as const;
 
 export default async function AdminBusinessAgreementPage({ params, searchParams }: {
@@ -47,6 +53,16 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
   const canPublish = agreements !== null && businessAgreementsActive() && request.userId &&
     request.status === 'CONVERTED' && (request.invoiceWorkflowType === 'MANUAL' ||
     (request.invoiceWorkflowType === 'STRIPE_DRAFT_READY' && request.stripeInvoiceId)) && !current?.acceptedAt;
+  const delivery = current?.acceptedAt && request.invoiceWorkflowType === 'STRIPE_DRAFT_READY'
+    ? await prisma.businessMembershipInvoiceDelivery.findUnique({
+      where: { invoiceRequestId: requestId }, select: { releasedAt: true, agreementId: true },
+    }).catch((error: unknown) => {
+      if (prismaTransactionErrorCode(error) === 'P2021') return undefined;
+      throw error;
+    })
+    : undefined;
+  const canReleaseInvoice = businessInvoiceDeliveryActive() && delivery !== undefined &&
+    !delivery?.releasedAt && Boolean(current?.acceptedAt) && Boolean(request.stripeInvoiceId);
   const fixedAmount = businessStripeDraftAmount(request.planName);
   const message = result && Object.hasOwn(messages, result) ? messages[result as keyof typeof messages] : null;
 
@@ -60,6 +76,14 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
         <OtwCard className="mb-4 space-y-3 p-4">
           <h2 className="font-semibold">Current agreement</h2>
           <BusinessAgreementTerms agreement={current} />
+          {delivery?.releasedAt && delivery.agreementId === current.id && <p>Invoice available in membership portal.</p>}
+          {canReleaseInvoice && (
+            <form action={releaseBusinessMembershipInvoiceAction.bind(null, requestId, Boolean(delivery))}>
+              <OtwButton type="submit" variant="gold">
+                {delivery ? 'Resume invoice release' : 'Release invoice to account'}
+              </OtwButton>
+            </form>
+          )}
           {!current.acceptedAt && !current.withdrawnAt && (
             <form action={withdrawBusinessAgreementAction.bind(null, requestId, current.digest)}>
               <OtwButton type="submit" variant="outline">Withdraw agreement</OtwButton>

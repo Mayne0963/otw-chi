@@ -420,6 +420,7 @@ model BusinessMembershipInvoiceRequest {
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   agreements BusinessMembershipAgreement[]
+  invoiceDelivery BusinessMembershipInvoiceDelivery?
 
   @@index([status, createdAt])
   @@index([invoiceWorkflowType])
@@ -451,8 +452,23 @@ model BusinessMembershipAgreement {
   signerName         String?
 
   invoiceRequest BusinessMembershipInvoiceRequest @relation(fields: [invoiceRequestId], references: [id])
+  invoiceDelivery BusinessMembershipInvoiceDelivery?
 
   @@unique([invoiceRequestId, testMode, version], map: "BusinessMembershipAgreement_request_mode_version_key")
+}
+
+model BusinessMembershipInvoiceDelivery {
+  invoiceRequestId String   @id
+  agreementId      String   @unique
+  stripeInvoiceId  String   @unique
+  stripeCustomerId String
+  livemode         Boolean
+  requestedById    String
+  createdAt        DateTime @default(now())
+  releasedAt       DateTime?
+
+  invoiceRequest BusinessMembershipInvoiceRequest @relation(fields: [invoiceRequestId], references: [id])
+  agreement BusinessMembershipAgreement @relation(fields: [agreementId], references: [id])
 }
 
 model DriverProfile {

@@ -47,6 +47,10 @@ function agreementDigest(snapshot: Pick<BusinessMembershipAgreement,
   ])).digest('hex');
 }
 
+export function businessAgreementDigestMatches(agreement: BusinessMembershipAgreement) {
+  return agreementDigest(agreement, agreement.version) === agreement.digest;
+}
+
 async function lockRequest(tx: Prisma.TransactionClient, invoiceRequestId: string) {
   await tx.$queryRaw`SELECT id FROM "BusinessMembershipInvoiceRequest" WHERE id = ${invoiceRequestId} FOR UPDATE`;
   return tx.businessMembershipInvoiceRequest.findUnique({
@@ -118,7 +122,7 @@ export async function acceptBusinessAgreement(requestId: string, userId: string,
     const agreement = await latestAgreement(tx, requestId, testMode);
     if (!agreement || agreement.ownerUserId !== userId ||
         agreement.version !== parsed.data.version || agreement.digest !== parsed.data.digest ||
-        agreementDigest(agreement, agreement.version) !== agreement.digest) return 'stale';
+        !businessAgreementDigestMatches(agreement)) return 'stale';
     if (agreement.acceptedAt) return agreement.acceptedByUserId === userId ? 'accepted' : 'unavailable';
     if (agreement.withdrawnAt || agreement.expiresAt.getTime() <= Date.now()) return 'stale';
 

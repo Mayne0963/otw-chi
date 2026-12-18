@@ -39,6 +39,15 @@ export default async function BusinessAgreementsPage({ searchParams }: { searchP
     if (prismaTransactionErrorCode(error) === 'P2021') return null;
     throw error;
   });
+  const acceptedIds = requests?.flatMap(({ agreements }) => agreements[0]?.acceptedAt ? [agreements[0].id] : []) ?? [];
+  const deliveries = acceptedIds.length ? await getPrisma().businessMembershipInvoiceDelivery.findMany({
+    where: { agreementId: { in: acceptedIds }, livemode: !testMode, releasedAt: { not: null } },
+    select: { agreementId: true },
+  }).catch((error: unknown) => {
+    if (prismaTransactionErrorCode(error) === 'P2021') return [];
+    throw error;
+  }) : [];
+  const delivered = new Set(deliveries.map(({ agreementId }) => agreementId));
   const message = result && Object.hasOwn(messages, result) ? messages[result as keyof typeof messages] : null;
   const now = new Date();
   return (
@@ -53,6 +62,11 @@ export default async function BusinessAgreementsPage({ searchParams }: { searchP
           <h2 className="text-lg font-semibold">{agreement.businessLegalName}</h2>
           <p>{agreement.planName}</p>
           <BusinessAgreementTerms agreement={agreement} />
+          {delivered.has(agreement.id) && (
+            <a href={`/api/membership/business-invoices/${encodeURIComponent(id)}`} rel="noreferrer" className="inline-block underline">
+              Open {testMode ? 'test ' : ''}invoice in Stripe
+            </a>
+          )}
           {businessAgreementsActive() && !agreement.acceptedAt && !agreement.withdrawnAt && agreement.expiresAt > now && (
             <form action={acceptBusinessAgreementAction.bind(null, id)} className="space-y-3">
               <input type="hidden" name="version" value={agreement.version} />
