@@ -9,6 +9,9 @@ import { getPrisma } from '@/lib/db';
 import { constructStripeEvent, getStripe } from '@/lib/stripe';
 import { settleDeliveryCheckout } from '@/lib/delivery-checkout';
 import { activateMembershipInTransaction } from '@/lib/membership-activation';
+import {
+  businessInvoiceEventId, prepareBusinessInvoiceReconciliation, recordBusinessInvoiceReconciliation,
+} from '@/lib/business-membership-invoice-reconciliation';
 import { recordStripeRefund } from '@/lib/stripe-refund-ledger';
 import { evaluateDeliveryRequestLock } from '@/lib/refunds/lock';
 import { sendZapierWebhook } from '@/lib/services/zapier';
@@ -48,7 +51,9 @@ export async function POST(req: Request) {
       where: { stripeEventId: event.id }, select: { id: true },
     });
     if (previous) return new NextResponse(null, { status: 200 });
-    const context = await prepareSubscription(event);
+    const businessInvoiceId = businessInvoiceEventId(event);
+    const businessInvoice = businessInvoiceId ? await prepareBusinessInvoiceReconciliation(db, businessInvoiceId, event.livemode) : null;
+    const context = businessInvoiceId ? null : await prepareSubscription(event);
 
     const maxAttempts = 5;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -59,7 +64,8 @@ export async function POST(req: Request) {
             skipDuplicates: true,
           });
           if (!receipt.count) return;
-          return applyEvent(tx, event, context);
+          if (businessInvoice) await recordBusinessInvoiceReconciliation(tx, businessInvoice);
+          if (context) return applyEvent(tx, event, context);
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 
         // No external side effects during a transaction or its retries.
@@ -102,7 +108,8 @@ async function prepareSubscription(event: Stripe.Event) {
   if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.paid') {
     const invoice = event.data.object;
     const id = invoiceSubscription(invoice);
-    if (id && invoice.metadata?.purpose !== 'overage_invoice') {
+    if (id && invoice.metadata?.purpose !== 'overage_invoice' &&
+        invoice.metadata?.purpose !== 'business_membership_invoice_request') {
       subscription = await getStripe().subscriptions.retrieve(id);
     }
   } else if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
@@ -626,7 +633,7 @@ async function applyEvent(
       await upsertMembershipFromStripeSubscription(prepared.subscription);
     } else if (event.type === 'invoice.payment_succeeded' || event.type === 'invoice.paid') {
       const invoice = event.data.object as Stripe.Invoice;
-      if (invoice.status !== 'paid') return;
+      if (invoice.status !== 'paid' || invoice.metadata?.purpose === 'business_membership_invoice_request') return;
       if (invoice.currency !== 'usd') throw new Error('Unexpected invoice currency');
       if (invoice.metadata?.purpose === 'overage_invoice') {
         await markOverageInvoicePaid(invoice);

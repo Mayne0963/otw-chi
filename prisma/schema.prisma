@@ -467,8 +467,12 @@ model BusinessMembershipInvoiceDelivery {
   createdAt        DateTime @default(now())
   releasedAt       DateTime?
 
+  providerPaidCents Int       @default(0)
+  reconciledAt      DateTime?
+
   invoiceRequest BusinessMembershipInvoiceRequest @relation(fields: [invoiceRequestId], references: [id])
   agreement BusinessMembershipAgreement @relation(fields: [agreementId], references: [id])
+  payments PaymentTransaction[]
 }
 
 model DriverProfile {
@@ -813,10 +817,14 @@ model PaymentTransaction {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
+  businessInvoiceRequestId String?
+  businessInvoiceDelivery BusinessMembershipInvoiceDelivery? @relation(fields: [businessInvoiceRequestId], references: [invoiceRequestId], onDelete: Restrict)
+
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId, createdAt])
   @@index([orderId])
+  @@index([businessInvoiceRequestId])
 }
 
 model StripeRefund {

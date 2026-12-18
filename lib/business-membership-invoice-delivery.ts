@@ -21,11 +21,11 @@ export function businessInvoiceDeliveryActive() {
       Date.parse(process.env.OTW_STAGING_STRIPE_VALID_UNTIL ?? '') > Date.now()));
 }
 
-function customerIdOf(invoice: Stripe.Invoice) {
+export function customerIdOf(invoice: Stripe.Invoice) {
   return typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
 }
 
-function matchesInvoice(invoice: Stripe.Invoice, invoiceId: string, input: {
+export function matchesBusinessMembershipInvoice(invoice: Stripe.Invoice, invoiceId: string, input: {
   requestId: string; planName: string; amountCents: number; livemode: boolean; customerId: string;
 }) {
   const [line] = invoice.lines.data;
@@ -76,7 +76,7 @@ export async function releaseBusinessMembershipInvoice(requestId: string, adminI
     const expected = {
       requestId, planName: agreement.planName, amountCents: agreement.monthlyAmountCents, livemode, customerId,
     };
-    if (!matchesInvoice(invoice, invoiceId, expected)) return 'review';
+    if (!matchesBusinessMembershipInvoice(invoice, invoiceId, expected)) return 'review';
     const customer = await stripe.customers.retrieve(customerId);
     if (customer.deleted || customer.id !== customerId || customer.livemode !== livemode ||
         customer.metadata?.purpose !== purpose || customer.metadata.requestId !== requestId ||
@@ -106,7 +106,7 @@ export async function releaseBusinessMembershipInvoice(requestId: string, adminI
         idempotencyKey: `otw_business_invoice_release:${invoiceId}`,
       });
     }
-    if (!matchesInvoice(invoice, invoiceId, expected) || !hostedInvoiceUrl(invoice)) return 'review';
+    if (!matchesBusinessMembershipInvoice(invoice, invoiceId, expected) || !hostedInvoiceUrl(invoice)) return 'review';
     await db.businessMembershipInvoiceDelivery.updateMany({
       where: { invoiceRequestId: requestId, releasedAt: null },
       data: { releasedAt: new Date() },
@@ -131,7 +131,7 @@ export async function getOwnBusinessInvoiceUrl(requestId: string, ownerUserId: s
     if (!delivery || delivery.agreement.testMode === livemode ||
         !businessAgreementDigestMatches(delivery.agreement)) return null;
     const invoice = await getStripe().invoices.retrieve(delivery.stripeInvoiceId);
-    if (!matchesInvoice(invoice, delivery.stripeInvoiceId, {
+    if (!matchesBusinessMembershipInvoice(invoice, delivery.stripeInvoiceId, {
       requestId, livemode, planName: delivery.agreement.planName,
       amountCents: delivery.agreement.monthlyAmountCents, customerId: delivery.stripeCustomerId,
     })) return null;

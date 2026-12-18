@@ -27,3 +27,11 @@ The release matches the accepted amount, plan, owner, Stripe customer and reques
 If finalization has an uncertain result, inspect the same invoice and use Resume invoice release. A matching finalized invoice can be linked through a read even after the retry window. A draft can be finalized through resume only while the original 23-hour idempotency window is open. For a changed total or provider identity, reconcile the existing draft and agreement before any further action. Avoid editing a reserved draft in Stripe while release is in progress.
 
 Disable new release during rollback and retain the delivery record, agreement and provider invoice reference. Release records the availability of an invoice. Stripe payment reconciliation, membership activation and recurring collection are independent workflows.
+
+## Payment reconciliation
+
+After applying migration 20261218000400_business_invoice_reconciliation, subscribe the signed Stripe webhook endpoint to invoice_payment.paid as well as invoice.paid and invoice.payment_succeeded. The first event captures partial payments. The webhook retrieves Invoice Payments using the API version pinned for reconciliation, leaving the application's legacy Stripe API calls on their existing version.
+
+For a released invoice, the customer and admin agreement views show verified Stripe gross receipts and, when different, the paid amount reported by the invoice. Each funded allocation is identified by its Stripe invoice payment reference and linked to its funding intent or charge. Out-of-band records contribute only to the provider-reported amount. Use Stripe's balance records to reconcile fees, refunds, cash timing and payouts. The reconciliation path does not activate memberships, contact customers or initiate payment.
+
+For replay, inspect the signed event, local delivery, accepted agreement, invoice and allocated payment source. Provider failures or conflicting references leave the event uncommitted so the same event can retry. Review legacy invoices and previously processed webhook events separately before relying on complete historical totals.

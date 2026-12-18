@@ -12,6 +12,7 @@ import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwButton from '@/components/ui/otw/OtwButton';
+import BusinessInvoicePaymentSummary from '@/components/membership/BusinessInvoicePaymentSummary';
 import BusinessAgreementTerms from '@/components/membership/BusinessAgreementTerms';
 
 const messages = {
@@ -55,12 +56,15 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
     (request.invoiceWorkflowType === 'STRIPE_DRAFT_READY' && request.stripeInvoiceId)) && !current?.acceptedAt;
   const delivery = current?.acceptedAt && request.invoiceWorkflowType === 'STRIPE_DRAFT_READY'
     ? await prisma.businessMembershipInvoiceDelivery.findUnique({
-      where: { invoiceRequestId: requestId }, select: { releasedAt: true, agreementId: true },
+      where: { invoiceRequestId: requestId }, select: { releasedAt: true, agreementId: true, providerPaidCents: true, reconciledAt: true },
     }).catch((error: unknown) => {
       if (prismaTransactionErrorCode(error) === 'P2021') return undefined;
       throw error;
     })
     : undefined;
+  const verified = delivery?.releasedAt ? await prisma.paymentTransaction.aggregate({
+    where: { businessInvoiceRequestId: requestId, status: 'SUCCEEDED' }, _sum: { amountCents: true },
+  }) : null;
   const canReleaseInvoice = businessInvoiceDeliveryActive() && delivery !== undefined &&
     !delivery?.releasedAt && Boolean(current?.acceptedAt) && Boolean(request.stripeInvoiceId);
   const fixedAmount = businessStripeDraftAmount(request.planName);
@@ -76,7 +80,13 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
         <OtwCard className="mb-4 space-y-3 p-4">
           <h2 className="font-semibold">Current agreement</h2>
           <BusinessAgreementTerms agreement={current} />
-          {delivery?.releasedAt && delivery.agreementId === current.id && <p>Invoice available in membership portal.</p>}
+          {delivery?.releasedAt && delivery.agreementId === current.id && (
+            <>
+              <p>Invoice available in membership portal.</p>
+              <BusinessInvoicePaymentSummary providerPaidCents={delivery.providerPaidCents}
+                verifiedCents={verified?._sum.amountCents ?? 0} reconciledAt={delivery.reconciledAt} />
+            </>
+          )}
           {canReleaseInvoice && (
             <form action={releaseBusinessMembershipInvoiceAction.bind(null, requestId, Boolean(delivery))}>
               <OtwButton type="submit" variant="gold">
