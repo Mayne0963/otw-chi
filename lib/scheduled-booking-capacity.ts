@@ -22,11 +22,14 @@ export async function assertScheduledBookingCapacity(
   replay?: { userId: string; idempotencyKey: string },
 ) {
   const configured = process.env.OTW_SCHEDULED_CONCURRENT_CAPACITY?.trim();
-  if (!configured || !window.scheduledFor) return;
+  const requireRoster = process.env.OTW_SCHEDULED_ROSTER_CAPACITY_REQUIRED === 'true';
+  if ((!configured && !requireRoster) || !window.scheduledFor) return;
 
-  const limit = Number(configured);
-  if (!/^\d+$/.test(configured) || !Number.isSafeInteger(limit)) throw new ScheduledCapacityError(503);
-  if (limit === 0) throw new ScheduledCapacityError(409);
+  const configuredLimit = configured ? Number(configured) : null;
+  if (configured && (!/^\d+$/.test(configured) || !Number.isSafeInteger(configuredLimit))) {
+    throw new ScheduledCapacityError(503);
+  }
+  if (configuredLimit === 0) throw new ScheduledCapacityError(409);
 
   const start = (window.dispatchAt ?? window.scheduledFor).toISOString().slice(0, -1);
   const minutes = Math.max(1, window.scheduleWindowMinutes ?? 30, window.estimatedMinutes ?? 0);
@@ -40,7 +43,7 @@ export async function assertScheduledBookingCapacity(
     throw error;
   }
 
-  const [usage] = await tx.$queryRaw<{ peak: bigint }[]>`
+  const [usage] = await tx.$queryRaw<{ peak: bigint; overlapping: bigint }[]>`
     WITH windows AS (
       SELECT COALESCE("dispatchAt", "scheduledFor") AS starts,
              "scheduledFor" + GREATEST(1, "scheduleWindowMinutes", COALESCE("estimatedMinutes", 0)) * interval '1 minute' AS ends
@@ -60,7 +63,27 @@ export async function assertScheduledBookingCapacity(
       SELECT SUM(SUM(delta)) OVER (ORDER BY instant) AS active
       FROM events GROUP BY instant
     )
-    SELECT COALESCE(MAX(active), 0)::bigint AS peak FROM usage
+    SELECT COALESCE(MAX(active), 0)::bigint AS peak,
+           (SELECT COUNT(*) FROM intersections) AS overlapping
+    FROM usage
   `;
-  if (usage.peak >= BigInt(limit)) throw new ScheduledCapacityError(409);
+  if (configuredLimit !== null && usage.peak >= BigInt(configuredLimit)) {
+    throw new ScheduledCapacityError(409);
+  }
+
+  if (requireRoster) {
+    const [roster] = await tx.$queryRaw<{ available: bigint }[]>`
+      SELECT COUNT(*) AS available
+      FROM (
+        SELECT "driverId"
+        FROM "DriverAvailabilityWindow"
+        WHERE "withdrawnAt" IS NULL AND "startsAt" < ${end}::timestamp AND "endsAt" > ${start}::timestamp
+        GROUP BY "driverId"
+        HAVING range_agg(tsrange("startsAt", "endsAt", '[)')) @> tsrange(${start}::timestamp, ${end}::timestamp, '[)')
+      ) AS eligible_drivers
+    `;
+    // A new booking needs one driver throughout. Staggered bookings could
+    // each occupy a different driver even when their peak concurrency is one.
+    if (usage.overlapping >= roster.available) throw new ScheduledCapacityError(409);
+  }
 }

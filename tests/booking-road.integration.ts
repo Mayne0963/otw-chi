@@ -537,3 +537,81 @@ it('serializes competing member quotes into one scheduled booking at the capacit
   expect(results.map(({ status }) => status).sort(), await Promise.all(results.map((r) => r.clone().text())).then(JSON.stringify)).toEqual([201, 409]);
   expect(await db.deliveryRequest.count({ where: { userId, isScheduled: true } })).toBe(1);
 });
+
+it('uses continuous roster coverage and counts each driver once across concurrent scheduled bookings', async () => {
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '');
+  vi.stubEnv('OTW_SCHEDULED_ROSTER_CAPACITY_REQUIRED', 'true');
+  const scheduledFor = new Date(Date.UTC(2080, 0, 1 + await db.user.count()));
+  const body = { ...request, scheduledFor: scheduledFor.toISOString(), isScheduled: true };
+  const firstKey = randomUUID();
+  const secondKey = randomUUID();
+  const thirdKey = randomUUID();
+  const minutes = (offset: number) => new Date(scheduledFor.getTime() + offset * 60_000);
+  const createDriver = async () => {
+    const id = randomUUID();
+    return db.driverProfile.create({
+      data: { user: { create: { email: id + '@example.invalid', neonAuthId: id, role: 'DRIVER' } } },
+    });
+  };
+  const add = (driverId: string, start: number, end: number, withdrawnAt?: Date) =>
+    db.driverAvailabilityWindow.create({
+      data: {
+        driverId, startsAt: minutes(start), endsAt: minutes(end), createdByUserId: userId,
+        withdrawnAt, withdrawnByUserId: withdrawnAt ? userId : undefined,
+      },
+    });
+
+  expect((await order(post(body, firstKey))).status).toBe(409);
+  const driver = await createDriver();
+  await add(driver.id, -120, 5);
+  await add(driver.id, 7, 120);
+  await add(driver.id, 5, 7, new Date());
+  expect((await order(post(body, firstKey))).status).toBe(409);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(mocks.notify).not.toHaveBeenCalled();
+
+  await add(driver.id, 5, 7);
+  await add(driver.id, -90, 0);
+  const results = await Promise.all([order(post(body, firstKey)), order(post(body, secondKey))]);
+  expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+  const winningKey = results[0].status === 200 ? firstKey : secondKey;
+  expect((await order(post(body, winningKey))).status).toBe(200);
+  expect(mocks.notify).toHaveBeenCalledTimes(1);
+
+  const second = await createDriver();
+  await add(second.id, -120, 120);
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '1');
+  expect((await order(post(body, thirdKey))).status).toBe(409);
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '2');
+  expect((await order(post(body, thirdKey))).status).toBe(200);
+  expect(await db.deliveryRequest.count({ where: { userId, isScheduled: true } })).toBe(2);
+  expect(mocks.notify).toHaveBeenCalledTimes(2);
+});
+
+it('reserves a possible driver for each staggered booking across a longer proposed service', async () => {
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '');
+  vi.stubEnv('OTW_SCHEDULED_ROSTER_CAPACITY_REQUIRED', 'true');
+  const clock = Date.UTC(2090, 0, 1 + await db.user.count());
+  const minutes = (offset: number) => new Date(clock + offset * 60_000);
+  await Promise.all([0, 1].map(async () => {
+    const id = randomUUID();
+    await db.driverProfile.create({
+      data: {
+        user: { create: { email: id + '@example.invalid', neonAuthId: id, role: 'DRIVER' } },
+        availabilityWindows: { create: { startsAt: minutes(-120), endsAt: minutes(120), createdByUserId: userId } },
+      },
+    });
+  }));
+  for (const [start, end] of [[-45, -15], [5, 35]]) {
+    await db.deliveryRequest.create({
+      data: {
+        userId, pickupAddress: 'Fixture', dropoffAddress: 'Destination',
+        status: 'REQUESTED', serviceType: 'FOOD', isScheduled: true,
+        dispatchAt: minutes(start), scheduledFor: minutes(start), scheduleWindowMinutes: end - start,
+      },
+    });
+  }
+  const body = { ...request, scheduledFor: minutes(0).toISOString(), isScheduled: true };
+  expect((await order(post(body, randomUUID()))).status).toBe(409);
+  expect(mocks.notify).not.toHaveBeenCalled();
+});

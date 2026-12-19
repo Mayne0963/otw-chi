@@ -320,3 +320,9 @@ All 50 migrations replayed on fresh local PostgreSQL with no Prisma schema drift
 Apply migration 20261218000700 to an authorized target before using the roster page. Keep enforcement off until dispatch has entered and verified coverage. Set OTW_DRIVER_AVAILABILITY_REQUIRED=false to roll back enforcement while retaining roster history.
 
 Development revision be12f45 passed all four GitHub workflows and reached READY as Vercel Preview dpl_GM6Hhor1HnsdUbfzgT4wqAvRnd4z. TypeScript and scoped lint passed locally with two existing warnings in the driver details page. The authenticated Neon CLI rejected expiring schema-only branch creation in project OTW because of its legacy anonymous web access role. The connector confirmed the named branch was absent afterward. No database migration or live deployment change occurred. Authenticated fleet staging still needs an isolated database.
+
+## Roster-based scheduled booking admission
+
+The existing shared booking transaction can now require driver roster capacity with OTW_SCHEDULED_ROSTER_CAPACITY_REQUIRED. It counts each driver once when active windows cover the full dispatch and service interval. It allows one possible driver per existing overlap and keeps the optional fleet-wide concurrency cap in force. The overlap deduction can reject a booking that dispatch could fit through individual assignment. The feature defaults off and does not allocate drivers or activate services.
+
+Disposable PostgreSQL passed all 135 integrations, including absent and withdrawn coverage, adjacent windows, a single slot across concurrent confirmations, replay, the fixed cap, and staggered overlap. All 197 unit tests passed. No schema change. Authenticated staging remains pending in the requested OTW Neon project.
