@@ -529,6 +529,7 @@ model DriverProfile {
   locationPings     DriverLocationPing[]
   navigationSettings DriverNavigationSettings?
   telemetry         DriverTelemetry[]
+  availabilityWindows DriverAvailabilityWindow[]
 
   // New Extensions
   tierLevel       DriverTier      @default(PROBATION)
@@ -537,6 +538,20 @@ model DriverProfile {
   bonus5StarCents Int             @default(0)
   performanceMetrics Json?
   timeLogs        DriverTimeLog[]
+}
+
+model DriverAvailabilityWindow {
+  id                String        @id @default(cuid())
+  driverId          String
+  driver            DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  startsAt          DateTime
+  endsAt            DateTime
+  createdAt         DateTime      @default(now())
+  createdByUserId   String
+  withdrawnAt       DateTime?
+  withdrawnByUserId String?
+
+  @@index([driverId, startsAt, endsAt])
 }
 
 model CustomerProfile {

@@ -50,6 +50,7 @@ export async function assertDriverAssignmentEligible(
     where: { id: requestId },
     select: {
       userId: true, serviceType: true, otwTrueBenefitType: true, dispatchAt: true, quoteBreakdown: true,
+      scheduledFor: true, estimatedMinutes: true, scheduleWindowMinutes: true,
       paymentRequired: true, deliveryFeePaid: true, deliveryFeeCents: true,
       overageBillingMode: true, overageMiles: true, overageStatus: true,
     },
@@ -64,6 +65,31 @@ export async function assertDriverAssignmentEligible(
   }
   if (request.overageBillingMode === 'INSTANT' && request.overageMiles > 0 && request.overageStatus !== 'PAID') {
     throw new DriverAssignmentConflict('Request overage payment is not settled yet');
+  }
+
+  if (process.env.OTW_DRIVER_AVAILABILITY_REQUIRED === 'true') {
+    const serviceStart = Math.max(now, request.scheduledFor?.getTime() ?? now);
+    const serviceMinutes = Math.max(1, request.estimatedMinutes ?? 0, request.scheduleWindowMinutes);
+    const serviceEnd = serviceStart + serviceMinutes * 60_000;
+    const windows = await tx.driverAvailabilityWindow.findMany({
+      where: {
+        driverId,
+        withdrawnAt: null,
+        startsAt: { lt: new Date(serviceEnd) },
+        endsAt: { gt: new Date(now) },
+      },
+      orderBy: { startsAt: 'asc' },
+      select: { startsAt: true, endsAt: true },
+    });
+    let coveredUntil = now;
+    for (const window of windows) {
+      if (window.startsAt.getTime() > coveredUntil) break;
+      coveredUntil = Math.max(coveredUntil, window.endsAt.getTime());
+      if (coveredUntil >= serviceEnd) break;
+    }
+    if (coveredUntil < serviceEnd) {
+      throw new DriverAssignmentConflict('Driver availability does not cover the estimated service period');
+    }
   }
 
   const driver = await tx.driverProfile.findUniqueOrThrow({ where: { id: driverId }, select: { userId: true } });

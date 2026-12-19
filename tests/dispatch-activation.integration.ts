@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { POST as assign } from '@/app/api/app/requests/assign/route';
 import { POST as status } from '@/app/api/app/requests/[id]/status/route';
 import { assignDriverAction, updateRequestAction } from '@/app/admin/requests/actions';
+import { addAvailability, withdrawAvailability } from '@/app/admin/drivers/[id]/availability/actions';
 import { acceptJob } from '@/app/actions/driver';
 import { acceptDeliveryRequest, markDriverArrived } from '@/lib/driver-lifecycle-core';
 import { db } from './postgres';
@@ -290,4 +291,53 @@ it('enforces a preferred-driver reservation across assignment entry points until
   });
   expect((await transition(order.id, 'ASSIGNED')).status).toBe(200);
   expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(1);
+});
+
+it('enforces continuous availability and audits administrator roster changes', async () => {
+  vi.stubEnv('OTW_DRIVER_AVAILABILITY_REQUIRED', 'true');
+  const { driver, profile, otherProfile, order } = await fixture();
+  const admin = { id: randomUUID(), role: 'ADMIN' };
+  const path = `/admin/drivers/${profile.id}/availability`;
+  const clock = Date.now();
+  const form = (start: number, end: number) => {
+    const data = new FormData();
+    data.set('startsAt', new Date(clock + start * 60_000).toISOString().slice(0, 16));
+    data.set('endsAt', new Date(clock + end * 60_000).toISOString().slice(0, 16));
+    return data;
+  };
+
+  currentUser.mockResolvedValue(driver);
+  await expect(addAvailability(profile.id, form(-10, 20))).rejects.toThrow('Unauthorized');
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('Driver availability');
+  currentUser.mockResolvedValue(admin);
+  await expect(addAvailability(profile.id, form(20, 10))).rejects.toThrow('?error=range');
+  await Promise.all([
+    expect(addAvailability(profile.id, form(-10, 20))).rejects.toThrow(path),
+    expect(addAvailability(profile.id, form(-10, 20))).rejects.toThrow(path),
+  ]);
+  expect(await db.driverAvailabilityWindow.count({ where: { driverId: profile.id } })).toBe(1);
+
+  await expect(addAvailability(profile.id, form(21, 90))).rejects.toThrow(path);
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id)))
+    .rejects.toThrow('Driver+availability');
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+
+  await expect(addAvailability(profile.id, form(20, 90))).rejects.toThrow(path);
+  const last = await db.driverAvailabilityWindow.findFirstOrThrow({
+    where: { driverId: profile.id, startsAt: new Date(String(form(20, 90).get('startsAt')) + ':00Z') },
+  });
+  expect(last.createdByUserId).toBe(admin.id);
+  await expect(withdrawAvailability(otherProfile.id, last.id)).rejects.toThrow('/availability');
+  expect(await db.driverAvailabilityWindow.findUnique({ where: { id: last.id } }))
+    .toMatchObject({ withdrawnAt: null });
+  await acceptDeliveryRequest(order.id, profile.id, db);
+  await expect(withdrawAvailability(profile.id, last.id)).rejects.toThrow(path);
+  expect(await db.driverAvailabilityWindow.findUnique({ where: { id: last.id } }))
+    .toMatchObject({ withdrawnAt: expect.any(Date), withdrawnByUserId: admin.id });
+  const bridge = await db.driverAvailabilityWindow.findFirstOrThrow({
+    where: { driverId: profile.id, startsAt: new Date(String(form(21, 90).get('startsAt')) + ':00Z') },
+  });
+  currentUser.mockResolvedValue(driver);
+  await expect(withdrawAvailability(profile.id, bridge.id)).rejects.toThrow('Unauthorized');
+  expect((await transition(order.id, 'PICKED_UP')).status).toBe(200);
 });
