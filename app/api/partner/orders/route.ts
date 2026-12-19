@@ -1,4 +1,5 @@
 import { deliveryOperationsActive } from '@/lib/delivery-activation';
+import { assertScheduledBookingCapacity, ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -130,6 +131,10 @@ export async function POST(req: Request) {
         scheduledFor = new Date(Date.now() + etaMinutes * 60_000);
       }
 
+      const dispatchAt = isScheduled ? new Date(scheduledFor.getTime() - 45 * 60_000) : null;
+      if (isScheduled) await assertScheduledBookingCapacity(tx, {
+        scheduledFor, dispatchAt, estimatedMinutes: order.estimated_prep_time,
+      });
       const created = await tx.deliveryRequest.create({
         data: {
           userId: customer.id,
@@ -147,6 +152,7 @@ export async function POST(req: Request) {
           idempotencyKey: order.order_id,
           estimatedMinutes: order.estimated_prep_time,
           scheduledFor,
+          dispatchAt,
           isScheduled,
         },
       });
@@ -164,6 +170,9 @@ export async function POST(req: Request) {
       { status: result.created ? 201 : 200 },
     );
   } catch (error) {
+    if (error instanceof ScheduledCapacityError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    }
     const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
     console.error('[partner/orders] Failed to create delivery request', code);
     return NextResponse.json({ success: false, error: 'Could not create delivery request.' }, { status: 500 });

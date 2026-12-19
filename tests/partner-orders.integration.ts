@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/partner/orders/route';
+import { POST as ready } from '@/app/api/partner/orders/[id]/ready/route';
 import { db } from './postgres';
 
 vi.mock('@/lib/db', async () => {
@@ -10,7 +11,7 @@ vi.mock('@/lib/db', async () => {
 
 const partnerKey = 'only-for-local-partner-tests';
 
-function fixture() {
+function fixture(scheduledDate?: string) {
   const email = `partner-${randomUUID()}@example.invalid`;
   const orderId = randomUUID();
   const request = (key = partnerKey) =>
@@ -18,6 +19,7 @@ function fixture() {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: JSON.stringify({
+        scheduled_delivery_date: scheduledDate,
         restaurant_id: 'synthetic-restaurant',
         order_id: orderId,
         customer: { email, name: 'Synthetic partner customer' },
@@ -59,4 +61,23 @@ it('creates one order and one customer for concurrent retries when operations ar
   const customer = await db.user.findUniqueOrThrow({ where: { email } });
   expect(await db.deliveryRequest.findMany({ where: { userId: customer.id, idempotencyKey: orderId } }))
     .toMatchObject([{ id: otw_order_id, deliveryFeePaid: true, deliveryFeeCents: 999 }]);
+});
+
+
+it('admits one of two concurrent scheduled partner orders and preserves its dispatch window when marked ready', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'true');
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '1');
+  const date = new Date(Date.UTC(2080, 0, 1 + await db.user.count())).toISOString().slice(0, 10);
+  const first = fixture(date);
+  const second = fixture(date);
+  const replies = await Promise.all([POST(first.request()), POST(second.request())]);
+  expect(replies.map((response) => response.status).sort()).toEqual([201, 409]);
+  const winner = replies.findIndex((response) => response.status === 201);
+  const rejected = [first, second][1 - winner];
+  expect(await db.user.count({ where: { email: rejected.email } })).toBe(0);
+  const id = (await replies[winner].json()).otw_order_id as string;
+  const before = await db.deliveryRequest.findUniqueOrThrow({ where: { id } });
+  expect(before.dispatchAt?.getTime()).toBeGreaterThan(Date.now());
+  expect((await ready([first, second][winner].request(), { params: Promise.resolve({ id }) })).status).toBe(200);
+  expect((await db.deliveryRequest.findUniqueOrThrow({ where: { id } })).dispatchAt).toEqual(before.dispatchAt);
 });

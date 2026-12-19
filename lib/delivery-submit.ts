@@ -1,3 +1,4 @@
+import { assertScheduledBookingCapacity } from './scheduled-booking-capacity';
 import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { closeRequestChat } from './request-chat';
 import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
@@ -344,6 +345,8 @@ export async function submitDeliveryRequest(
         advanceDiscountMax: plan.advanceDiscountMax,
       });
 
+      await assertScheduledBookingCapacity(tx, { scheduledFor, dispatchAt, scheduleWindowMinutes,
+        estimatedMinutes: quote.estimatedMinutes });
       const requiredMiles = quote.serviceMilesFinal;
       const wallet = await tx.serviceMilesWallet.upsert({
         where: { userId: user.id },

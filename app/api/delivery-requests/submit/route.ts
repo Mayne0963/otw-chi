@@ -1,4 +1,5 @@
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
+import { ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -258,6 +259,7 @@ export async function POST(req: Request) {
       { status: 201 },
     );
   } catch (error) {
+    if (error instanceof ScheduledCapacityError) return NextResponse.json({ error: error.message }, { status: error.status });
     const message = error instanceof Error ? error.message : 'Server error';
     const normalizedMessage = message.toLowerCase();
     let status = error instanceof BookingConflict ? 409 : 400;

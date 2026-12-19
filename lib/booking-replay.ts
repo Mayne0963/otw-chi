@@ -1,3 +1,4 @@
+import { assertScheduledBookingCapacity } from './scheduled-booking-capacity';
 import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { createHash } from 'node:crypto';
 import type { DeliveryRequest, Prisma } from '@prisma/client';
@@ -46,6 +47,12 @@ export async function createFeeBooking(
 ) {
   try {
     const request = await getPrisma().$transaction(async (tx) => {
+      if (data.isScheduled && data.scheduledFor) {
+        await assertScheduledBookingCapacity(tx, {
+          scheduledFor: new Date(data.scheduledFor), dispatchAt: data.dispatchAt ? new Date(data.dispatchAt) : null,
+          scheduleWindowMinutes: data.scheduleWindowMinutes, estimatedMinutes: data.estimatedMinutes,
+        }, { userId: data.userId, idempotencyKey: attempt.idempotencyKey });
+      }
       const created = await tx.deliveryRequest.create({
         data: {
           ...data,

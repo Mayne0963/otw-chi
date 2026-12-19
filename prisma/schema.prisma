@@ -429,6 +429,11 @@ model BusinessMembershipInvoiceRequest {
   @@index([userId])
 }
 
+model ScheduledBookingCapacity {
+  id       Int    @id
+  revision BigInt @default(0)
+}
+
 model RecurringBookingSeries {
   id              String      @id @default(cuid())
   userId          String
@@ -667,6 +672,7 @@ model DeliveryRequest {
 
   @@index([userId])
   @@index([status])
+  @@index([isScheduled, status, scheduledFor])
   @@index([dispatchAt])
   @@index([otwTrueEmployeeId])
   @@unique([userId, idempotencyKey])

@@ -1,4 +1,5 @@
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
+import { ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { deliveryOperationsActive, deliveryProgramActive, restrictedDeliveryProgram } from '@/lib/delivery-activation';
 import { bookingAttempt,BookingConflict,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { createHash } from 'node:crypto';
@@ -467,6 +468,7 @@ export async function POST(req: Request) {
         isScheduled,
         scheduleWindowMinutes,
         dispatchAt,
+        estimatedMinutes: road.travelMinutes,
     });
     const request=booking.request;
     if(booking.replayed) return replayResponse(request);
@@ -574,6 +576,7 @@ export async function POST(req: Request) {
       overageClientSecret: null,
     });
   } catch (error) {
+    if (error instanceof ScheduledCapacityError) return NextResponse.json({ error: error.message }, { status: error.status });
     if(error instanceof BookingConflict) return NextResponse.json({error:error.message},{status:409});
     if (error instanceof BookingRouteError) return NextResponse.json({error:error.message}, {status:error.status});
     if (error instanceof z.ZodError) {

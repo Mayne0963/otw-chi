@@ -1,5 +1,6 @@
 export const runtime = 'nodejs';
 
+import { assertScheduledBookingCapacity, ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { NextResponse, NextRequest } from 'next/server';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         overageMiles: true,
         overageStatus: true,
         dispatchAt: true,
+        isScheduled: true, scheduledFor: true, scheduleWindowMinutes: true, estimatedMinutes: true,
         assignedDriver: {
           select: {
             userId: true,
@@ -140,6 +142,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       if (to === DeliveryRequestStatus.ASSIGNED && request.assignedDriverId) {
         await assertDriverAssignmentEligible(tx, request.assignedDriverId, request.id);
       }
+      if (to === DeliveryRequestStatus.REQUESTED && request.isScheduled) await assertScheduledBookingCapacity(tx, request);
       const now = new Date();
       const transition = await tx.deliveryRequest.updateMany({
         where: { id, status: from, assignedDriverId: request.assignedDriverId },
@@ -169,6 +172,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     return NextResponse.json({ success: true, request: updated });
   } catch (e) {
+    if (e instanceof ScheduledCapacityError) return NextResponse.json({ success: false, error: e.message }, { status: e.status });
     if (e instanceof DriverAssignmentConflict) {
       return NextResponse.json({ success: false, error: e.message }, { status: 409 });
     }

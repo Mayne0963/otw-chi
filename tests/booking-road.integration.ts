@@ -494,3 +494,46 @@ it('saves a series without operational side effects and confirms one occurrence 
   expect((await submit(post(remaining))).status).toBe(409);
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(2);
 });
+
+it('shares scheduled capacity across simultaneous fee bookings and member quotes, then releases it on cancellation', async () => {
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '1');
+  const scheduledFor = new Date(Date.UTC(2040, 0, 1 + await db.user.count())).toISOString();
+  const body = { ...request, scheduledFor, isScheduled: true };
+  const firstKey = randomUUID();
+  const secondKey = randomUUID();
+  const replies = await Promise.all([order(post(body, firstKey)), order(post(body, secondKey))]);
+  expect(replies.map((response) => response.status).sort()).toEqual([200, 409]);
+  const winnerIndex = replies.findIndex((response) => response.status === 200);
+  const id = (await replies[winnerIndex].json()).id;
+  expect((await order(post(body, [firstKey, secondKey][winnerIndex]))).status).toBe(200);
+  expect(await db.deliveryRequest.count({ where: { userId, isScheduled: true } })).toBe(1);
+  expect(mocks.notify).toHaveBeenCalledTimes(1);
+
+  await member();
+  const memberFields = { ...memberInput, scheduledStart: scheduledFor };
+  const response = await quote(post(memberFields));
+  expect(response.status).toBe(200);
+  const fresh = await response.json();
+  const memberBooking = { ...memberFields, quoteToken: fresh.quoteToken, travelMinutes: fresh.travelMinutes, isScheduled: true };
+  expect((await submit(post(memberBooking))).status).toBe(409);
+  await db.deliveryRequest.update({ where: { id }, data: { status: 'CANCELED' } });
+  const booked = await Promise.all([submit(post(memberBooking)), submit(post(memberBooking))]);
+  expect(booked.map((response) => response.status), await Promise.all(booked.map((r) => r.clone().text())).then(JSON.stringify)).toEqual([201, 201]);
+  expect(await db.deliveryRequest.count({ where: { userId, isScheduled: true, status: 'REQUESTED' } })).toBe(1);
+});
+
+
+it('serializes competing member quotes into one scheduled booking at the capacity limit', async () => {
+  vi.stubEnv('OTW_SCHEDULED_CONCURRENT_CAPACITY', '1');
+  await member();
+  const fields = { ...memberInput, scheduledStart: new Date(Date.UTC(2060, 0, 1 + await db.user.count())).toISOString() };
+  const quotes = await Promise.all([quote(post(fields)), quote(post(fields))]);
+  expect(quotes.map(({ status }) => status)).toEqual([200, 200]);
+  const inputs = await Promise.all(quotes.map(async (res) => {
+    const priced = await res.json();
+    return { ...fields, quoteToken: priced.quoteToken, travelMinutes: priced.travelMinutes, isScheduled: true };
+  }));
+  const results = await Promise.all(inputs.map((input) => submit(post(input))));
+  expect(results.map(({ status }) => status).sort(), await Promise.all(results.map((r) => r.clone().text())).then(JSON.stringify)).toEqual([201, 409]);
+  expect(await db.deliveryRequest.count({ where: { userId, isScheduled: true } })).toBe(1);
+});

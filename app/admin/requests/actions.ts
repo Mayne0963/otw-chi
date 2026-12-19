@@ -1,5 +1,6 @@
 'use server';
 
+import { assertScheduledBookingCapacity, ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
 import { adminLifecycleError, adminRequestStatusOptions, applyAdminRequestLifecycle, canChangeAdminRequestDriver, isAdminLifecycleStatus } from '@/lib/admin-request-lifecycle';
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
@@ -77,6 +78,7 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
       overageMiles: true,
       overageStatus: true,
       dispatchAt: true,
+      isScheduled: true, scheduledFor: true, scheduleWindowMinutes: true, estimatedMinutes: true,
     }
   });
 
@@ -131,6 +133,7 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
         if (newAssignment && nextDriverId) {
           await assertDriverAssignmentEligible(tx, nextDriverId, id, DRIVER_ACTIVE_REQUEST_STATUSES.includes(nextStatus));
         }
+        if (statusChanged && nextStatus === 'REQUESTED' && dr.isScheduled) await assertScheduledBookingCapacity(tx, dr);
         const activated = newAssignment && nextStatus === 'ASSIGNED';
         const assignedAt = new Date();
         const update = await tx.deliveryRequest.updateMany({
@@ -155,7 +158,7 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
         }
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
-      const message = error instanceof DriverCapacityError || error instanceof DriverAssignmentConflict || error instanceof StaleAdminRequestError
+      const message = error instanceof ScheduledCapacityError || error instanceof DriverCapacityError || error instanceof DriverAssignmentConflict || error instanceof StaleAdminRequestError
         ? error.message : 'Unable to save changes right now. Please try again.';
       redirect(errorPath(message));
     }
