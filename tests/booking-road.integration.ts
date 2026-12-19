@@ -1,3 +1,4 @@
+import { createRecurringBookingSeries, cancelRecurringBookingSeries, recurringDates } from '@/lib/recurring-booking';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { afterAll, afterEach, beforeEach, it, expect, vi } from 'vitest';
@@ -128,7 +129,8 @@ beforeEach(async () => {
     const url = new URL(input);
     const q = url.searchParams.get('q');
     if (q) {
-      const index = addresses.indexOf(q);
+      const normalized = q.replace(/, IN$/, '');
+      const index = addresses.indexOf(normalized);
       return Response.json({
         items:
           index === -1
@@ -138,7 +140,7 @@ beforeEach(async () => {
                   position: { lat: 42 + index, lng: -85 },
                   resultType: 'houseNumber',
                   scoring: { queryScore: 1 },
-                  address: { label: q + ', IN' },
+                  address: { label: normalized + ', IN' },
                 },
               ],
       });
@@ -436,4 +438,59 @@ it('does not send a message after the provider retry window or authorize an anon
   });
   vi.stubEnv('CRON_SECRET', 'synthetic-cron-secret');
   expect((await drainAcknowledgements(new Request('http://localhost/cron'))).status).toBe(401);
+});
+
+it('preserves the local recurrence time across daylight saving and rejects nonexistent times', () => {
+  expect(recurringDates('2027-03-07T10:00', 'America/Indiana/Indianapolis', 7, 2)?.map((date) => date.toISOString()))
+    .toEqual(['2027-03-07T15:00:00.000Z', '2027-03-14T14:00:00.000Z']);
+  expect(recurringDates('2027-03-14T02:30', 'America/Indiana/Indianapolis', 7, 2)).toBeNull();
+});
+
+it('saves a series without operational side effects and confirms one occurrence once', async () => {
+  const quoted = await getQuote();
+  const sourceResponse = await submit(post(quoted));
+  expect(sourceResponse.status).toBe(201);
+  const source = await sourceResponse.json();
+  const input = {
+    sourceRequestId: source.id, idempotencyKey: randomUUID(), timeZone: 'UTC', cadence: 'DAILY', count: 2,
+    firstLocalTime: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+  };
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  expect(await Promise.all([createRecurringBookingSeries(userId, input), createRecurringBookingSeries(userId, input)]))
+    .toEqual(['saved', 'saved']);
+  expect(await createRecurringBookingSeries(userId, { ...input, count: 3 })).toBe('conflict');
+  expect(await createRecurringBookingSeries('different-owner', input)).toBe('unavailable');
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(1);
+  const series = await db.recurringBookingSeries.findFirstOrThrow({
+    where: { userId }, include: { occurrences: { orderBy: { scheduledAt: 'asc' } } },
+  });
+  expect(series.occurrences).toHaveLength(2);
+  expect(await cancelRecurringBookingSeries('different-owner', series.id)).toBe('unavailable');
+
+  async function quoteVisit(index: number) {
+    const visit = series.occurrences[index];
+    const fields = {
+      ...memberInput, pickupAddress: series.addresses[0], intermediateAddresses: series.addresses.slice(1, -1),
+      dropoffAddress: series.addresses.at(-1), scheduledStart: visit.scheduledAt.toISOString(),
+    };
+    const response = await quote(post(fields));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    return { ...fields, quoteToken: result.quoteToken, travelMinutes: result.travelMinutes,
+      recurringOccurrenceId: visit.id, isScheduled: true };
+  }
+  const visit = await quoteVisit(0);
+  expect((await submit(post(visit))).status).toBe(503);
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'true');
+  expect((await submit(post({ ...quoted, recurringOccurrenceId: visit.recurringOccurrenceId }))).status).toBe(409);
+  const responses = await Promise.all([submit(post(visit)), submit(post(visit)), submit(post(visit))]);
+  expect(responses.map(({ status }) => status)).toEqual([201, 201, 201]);
+  const ids = await Promise.all(responses.map(async (response) => (await response.json()).id));
+  expect(new Set(ids).size).toBe(1);
+  expect(await db.recurringBookingOccurrence.findUnique({ where: { id: visit.recurringOccurrenceId } }))
+    .toMatchObject({ deliveryRequestId: ids[0] });
+  const remaining = await quoteVisit(1);
+  expect(await cancelRecurringBookingSeries(userId, series.id)).toBe('canceled');
+  expect((await submit(post(remaining))).status).toBe(409);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(2);
 });

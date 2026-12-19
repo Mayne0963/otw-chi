@@ -19,9 +19,10 @@ export default async function RequestsPage() {
             title="My Requests" 
             subtitle="Track and manage your deliveries and past orders."
           />
-          <OtwButton as="a" href="/order" variant="gold">
-              Place Order
-          </OtwButton>
+          <div className="flex flex-wrap gap-2">
+            <OtwButton as="a" href="/requests/recurring" variant="outline">Recurring service</OtwButton>
+            <OtwButton as="a" href="/order" variant="gold">Place Order</OtwButton>
+          </div>
       </div>
 
       {requests.length === 0 ? (

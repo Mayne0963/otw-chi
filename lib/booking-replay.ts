@@ -11,7 +11,7 @@ export class BookingConflict extends Error {
   }
 }
 
-export function bookingAttempt(source: 'order' | 'form', id: string, details: unknown) {
+export function bookingAttempt(source: 'order' | 'form' | 'recurring', id: string, details: unknown) {
   return {
     idempotencyKey: source + ':' + id,
     fingerprint: createHash('sha256').update(JSON.stringify(details)).digest('hex'),

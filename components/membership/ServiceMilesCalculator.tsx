@@ -71,7 +71,9 @@ type SubmitResponse = {
 
 type PaymentPreference = 'INSTANT' | 'MONTHLY';
 
-export function ServiceMilesCalculator() {
+export function ServiceMilesCalculator({ recurring }: { recurring?: {
+  id: string; addresses: string[]; scheduledAt: string; displayTime: string; serviceType: ServiceType;
+} }) {
   const router = useRouter();
   const { toast } = useToast();
 
@@ -83,7 +85,7 @@ export function ServiceMilesCalculator() {
   const pickupLines = pickupAddress ? formatAddressLines(pickupAddress) : null;
   const dropoffLines = dropoffAddress ? formatAddressLines(dropoffAddress) : null;
 
-  const [serviceType, setServiceType] = useState<ServiceType>(ServiceType.FOOD);
+  const [serviceType, setServiceType] = useState<ServiceType>(recurring?.serviceType ?? ServiceType.FOOD);
   const [scheduledStart, setScheduledStart] = useState<string>(() => {
     const d = new Date(Date.now() + 60 * 60 * 1000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -97,7 +99,10 @@ export function ServiceMilesCalculator() {
   const [waitMinutes, setWaitMinutes] = useState(0);
   const [sitAndWait, setSitAndWait] = useState(false);
   const [intermediateAddresses, setIntermediateAddresses] = useState<string[]>([]);
-  const numberOfStops = intermediateAddresses.length + 1;
+  const routeIntermediateAddresses = recurring ? recurring.addresses.slice(1, -1) : intermediateAddresses;
+  const pickupText = recurring?.addresses[0] ?? pickupAddress?.formattedAddress;
+  const dropoffText = recurring?.addresses.at(-1) ?? dropoffAddress?.formattedAddress;
+  const numberOfStops = routeIntermediateAddresses.length + 1;
   const [returnOrExchange, setReturnOrExchange] = useState(false);
   const [cashHandling, setCashHandling] = useState(false);
   const [peakHours, setPeakHours] = useState(false);
@@ -115,7 +120,6 @@ export function ServiceMilesCalculator() {
 
   useEffect(() => {
     let cancelled = false;
-    setWalletLoading(true);
     fetch('/api/service-miles/wallet')
       .then(async (res) => {
         if (!res.ok) {
@@ -125,7 +129,20 @@ export function ServiceMilesCalculator() {
         return res.json() as Promise<WalletResponse>;
       })
       .then((data) => {
-        if (!cancelled) setWallet(data);
+        if (cancelled) return;
+        const perks = getMembershipPlanPerks(data.plan);
+        if (!perks.canUseMonthlyBilling) setPaymentPreference('INSTANT');
+        if (!perks.canUseSitAndWait) setSitAndWait(false);
+        if (!perks.canUseMultiStop) setIntermediateAddresses([]);
+        if (!perks.canUseReturnOrExchange) setReturnOrExchange(false);
+        if (!perks.canUseCashHandling) setCashHandling(false);
+        if (!perks.canUsePrioritySlot) setPrioritySlot(false);
+        if (!perks.canLockPreferredDriver) {
+          setLockToPreferred(false);
+          setPreferredDriverId('');
+          setPreferredDrivers(null);
+        }
+        setWallet(data);
       })
       .catch((error) => {
         if (cancelled) return;
@@ -148,77 +165,41 @@ export function ServiceMilesCalculator() {
   const canChooseMonthlyPayments = planPerks.canUseMonthlyBilling;
 
   useEffect(() => {
-    if (!canChooseMonthlyPayments) {
-      setPaymentPreference('INSTANT');
-    }
-  }, [canChooseMonthlyPayments]);
-
-  useEffect(() => {
-    if (!planPerks.canUseSitAndWait) {
-      setSitAndWait(false);
-    }
-    if (!planPerks.canUseMultiStop) {
-      setIntermediateAddresses([]);
-    }
-    if (!planPerks.canUseReturnOrExchange) {
-      setReturnOrExchange(false);
-    }
-    if (!planPerks.canUseCashHandling) {
-      setCashHandling(false);
-    }
-    if (!planPerks.canLockPreferredDriver) {
-      setLockToPreferred(false);
-    }
-  }, [
-    planPerks.canLockPreferredDriver,
-    planPerks.canUseCashHandling,
-    planPerks.canUseMultiStop,
-    planPerks.canUseReturnOrExchange,
-    planPerks.canUseSitAndWait,
-  ]);
-
-  useEffect(() => {
-    if (!eligibleForPriority) {
-      setPrioritySlot(false);
-    }
-    if (!planPerks.canLockPreferredDriver) {
-      setLockToPreferred(false);
-      setPreferredDriverId('');
-      setPreferredDrivers(null);
-      return;
-    }
-
+    if (!planPerks.canLockPreferredDriver) return;
+    let cancelled = false;
     fetch('/api/drivers/preferred')
       .then(async (res) => {
         if (!res.ok) return null;
         return (await res.json().catch(() => null)) as PreferredDriversResponse | null;
       })
       .then((data) => {
-        if (data?.drivers?.length) {
+        if (!cancelled && data?.drivers?.length) {
           setPreferredDrivers(data);
-          if (!preferredDriverId) setPreferredDriverId(data.drivers[0].id);
+          setPreferredDriverId((current) => current || data.drivers[0].id);
         }
       })
       .catch(() => null);
-  }, [eligibleForPriority, planPerks.canLockPreferredDriver, preferredDriverId]);
+    return () => { cancelled = true; };
+  }, [planPerks.canLockPreferredDriver]);
 
   const scheduledStartIso = useMemo(() => {
+    if (recurring) return recurring.scheduledAt;
     if (!scheduledStart) return null;
     const d = new Date(scheduledStart);
     if (Number.isNaN(d.getTime())) return null;
     return d.toISOString();
-  }, [scheduledStart]);
+  }, [recurring, scheduledStart]);
 
   const canQuote = Boolean(
-    pickupAddress &&
-    dropoffAddress &&
-    intermediateAddresses.every((address) => address.trim().length >= 5) &&
+    pickupText &&
+    dropoffText &&
+    routeIntermediateAddresses.every((address) => address.trim().length >= 5) &&
     scheduledStartIso &&
     (!eligibleForPriority || !lockToPreferred || preferredDriverId),
   );
 
   async function getQuote() {
-    if (!canQuote || !scheduledStartIso || !pickupAddress || !dropoffAddress) return;
+    if (!canQuote || !scheduledStartIso || !pickupText || !dropoffText) return;
 
     setQuoteLoading(true);
     setQuote(null);
@@ -229,9 +210,9 @@ export function ServiceMilesCalculator() {
         body: JSON.stringify({
           serviceType,
           scheduledStart: scheduledStartIso,
-          pickupAddress: pickupAddress.formattedAddress,
-          dropoffAddress: dropoffAddress.formattedAddress,
-          intermediateAddresses,
+          pickupAddress: pickupText,
+          dropoffAddress: dropoffText,
+          intermediateAddresses: routeIntermediateAddresses,
           waitMinutes,
           sitAndWait,
           numberOfStops,
@@ -268,7 +249,7 @@ export function ServiceMilesCalculator() {
   }, [wallet, quote]);
 
   async function submit() {
-    if (!pickupAddress || !dropoffAddress || !quote || !scheduledStartIso || submitting) return;
+    if (!pickupText || !dropoffText || !quote || !scheduledStartIso || submitting) return;
     setSubmitting(true);
 
     try {
@@ -277,12 +258,12 @@ export function ServiceMilesCalculator() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           serviceType,
-          pickupAddress: pickupAddress.formattedAddress,
-          dropoffAddress: dropoffAddress.formattedAddress,
+          pickupAddress: pickupText,
+          dropoffAddress: dropoffText,
           notes: notes.trim() || undefined,
           scheduledStart: scheduledStartIso,
           travelMinutes: quote.travelMinutes,
-          intermediateAddresses,
+          intermediateAddresses: routeIntermediateAddresses,
           isScheduled: true,
           waitMinutes,
           sitAndWait,
@@ -294,6 +275,7 @@ export function ServiceMilesCalculator() {
           preferredDriverId: eligibleForPriority && lockToPreferred ? preferredDriverId : undefined,
           lockToPreferred: eligibleForPriority ? lockToPreferred : undefined,
           quoteToken: quote.quoteToken,
+          recurringOccurrenceId: recurring?.id,
           paymentPreference: canChooseMonthlyPayments ? paymentPreference : 'INSTANT',
         }),
       });
@@ -360,6 +342,14 @@ export function ServiceMilesCalculator() {
       </Card>
 
       <Card className="p-5 sm:p-6 space-y-5">
+        {recurring ? (
+          <div className="space-y-2">
+            <p className="font-semibold">{recurring.displayTime}</p>
+            <ol className="list-decimal space-y-1 pl-5 text-sm">
+              {recurring.addresses.map((address, index) => <li key={index}>{address}</li>)}
+            </ol>
+          </div>
+        ) : (
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-2">
             <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -402,6 +392,7 @@ export function ServiceMilesCalculator() {
           </div>
         </div>
 
+        )}
         <div className="grid gap-4 md:grid-cols-3">
           <div className="space-y-2">
             <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -409,6 +400,7 @@ export function ServiceMilesCalculator() {
             </div>
             <select
               className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              disabled={Boolean(recurring)}
               value={serviceType}
               onChange={(e) => {
                 setServiceType(e.target.value as ServiceType);
@@ -427,14 +419,14 @@ export function ServiceMilesCalculator() {
             <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               Scheduled Start
             </div>
-            <Input
+            {recurring ? <p className="text-sm">{recurring.displayTime}</p> : <Input
               type="datetime-local"
               value={scheduledStart}
               onChange={(e) => {
                 setScheduledStart(e.target.value);
                 setQuote(null);
               }}
-            />
+            />}
           </div>
 
           <div className="space-y-2">
@@ -499,7 +491,7 @@ export function ServiceMilesCalculator() {
                 );
                 setQuote(null);
               }}
-              disabled={!planPerks.canUseMultiStop}
+              disabled={Boolean(recurring) || !planPerks.canUseMultiStop}
             />
           </div>
           <div className="space-y-2">
@@ -514,7 +506,7 @@ export function ServiceMilesCalculator() {
           </div>
         </div>
 
-        {intermediateAddresses.map((address, index) => (
+        {!recurring && intermediateAddresses.map((address, index) => (
           <label key={index} className="block space-y-1 text-sm">
             Stop {index + 1} before dropoff
             <Input

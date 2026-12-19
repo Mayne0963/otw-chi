@@ -2,7 +2,8 @@ import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { closeRequestChat } from './request-chat';
 import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
-import { checkBooking } from './booking-replay';
+import { claimRecurringBookingOccurrence } from './recurring-booking';
+import { checkBooking, BookingConflict } from './booking-replay';
 import { bookingLocations, type BookingRoad } from './booking-route';
 import type { calculatePriceBreakdownCents } from './pricing';
 import { prisma } from './db';
@@ -50,6 +51,7 @@ export interface SubmitDeliveryRequestInput {
   lockToPreferred?: boolean;
   idempotencyKey: string;
   fingerprint?: string;
+  recurringOccurrence?: { id: string; addresses: string[] };
   instructions?: Pick<
     DeliveryRequest,
     | 'orderReference'
@@ -237,6 +239,10 @@ export async function submitDeliveryRequest(
         });
         if (existing) return checkBooking(existing, input.fingerprint);
       }
+      if (input.recurringOccurrence && !(await claimRecurringBookingOccurrence(tx, {
+        ...input.recurringOccurrence, userId, serviceType, scheduledAt: scheduledFor,
+      }))) throw new BookingConflict();
+
       const user = await tx.user.findUnique({
         where: { id: userId },
         include: {
@@ -564,6 +570,9 @@ export async function submitDeliveryRequest(
         });
       }
 
+      if (input.recurringOccurrence) await tx.recurringBookingOccurrence.update({
+        where: { id: input.recurringOccurrence.id }, data: { deliveryRequestId: request.id },
+      });
       await queueBookingAcknowledgement(tx, request);
 
       return {

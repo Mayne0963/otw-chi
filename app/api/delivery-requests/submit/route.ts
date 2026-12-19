@@ -13,7 +13,8 @@ import {
   buildOtwTrueJobSiteBusinessValidationAddress,
   syncOtwTrueEmployeeAccessForUser,
 } from '@/lib/otw-true';
-import { bookingAddress, bookingLocations } from '@/lib/booking-route';
+import { bookingAttempt, BookingConflict } from '@/lib/booking-replay';
+import { bookingAddress } from '@/lib/booking-route';
 
 export const runtime = 'nodejs';
 
@@ -39,6 +40,7 @@ const submitSchema = z.object({
   paymentPreference: z.enum(['INSTANT', 'MONTHLY']).optional(),
   otwTrueBenefitType: z.enum(['FOOD_JOB_SITE', 'COMMUTE_RIDE', 'ROADSIDE_ASSIST']).optional(),
   isScheduled: z.literal(true).default(true),
+  recurringOccurrenceId: z.string().min(1).max(100).optional(),
   scheduledFor: z.string().datetime().optional(),
   scheduleWindowMinutes: z.number().int().min(5).max(180).optional(),
 });
@@ -132,8 +134,6 @@ export async function POST(req: Request) {
     }
 
     const { prioritySlot, preferredDriverId, lockToPreferred, road } = payload;
-    const { pickupLocation, dropoffLocation } = bookingLocations(road);
-    const effectiveDropoffAddress = dropoffLocation.address;
     const addresses = [
       parsed.data.pickupAddress,
       ...parsed.data.intermediateAddresses,
@@ -179,6 +179,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Quote expired. Please re-quote.' }, { status: 409 });
     }
 
+    const occurrenceId = parsed.data.recurringOccurrenceId;
+    if (occurrenceId && payload.benefit) {
+      return NextResponse.json({ error: 'Employee benefits require a separate booking.' }, { status: 409 });
+    }
+    const booking = occurrenceId ? bookingAttempt('recurring', occurrenceId, {
+      addresses, serviceType: parsed.data.serviceType, scheduledStart: scheduledStart.toISOString(), scheduleWindowMinutes,
+      waitMinutes: payload.waitMinutes, sitAndWait: payload.sitAndWait, cashHandling: payload.cashHandling,
+      returnOrExchange: payload.returnOrExchange, peakHours: payload.peakHours, paymentPreference,
+      prioritySlot, preferredDriverId, lockToPreferred, notes: parsed.data.notes ?? null,
+    }) : { idempotencyKey: `quote:${payload.quoteId}` };
+
     const result = await submitDeliveryRequest({
       userId: user.id,
       serviceType: parsed.data.serviceType,
@@ -198,7 +209,8 @@ export async function POST(req: Request) {
       prioritySlot,
       preferredDriverId: preferredDriverId ?? undefined,
       lockToPreferred,
-      idempotencyKey: `quote:${payload.quoteId}`,
+      ...booking,
+      recurringOccurrence: occurrenceId ? { id: occurrenceId, addresses } : undefined,
       payWithMiles: true,
       overageBillingModeOverride,
       quotedAt,
@@ -248,7 +260,7 @@ export async function POST(req: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Server error';
     const normalizedMessage = message.toLowerCase();
-    let status = 400;
+    let status = error instanceof BookingConflict ? 409 : 400;
 
     if (normalizedMessage.includes('unauthorized')) {
       status = 401;

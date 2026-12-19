@@ -243,6 +243,7 @@ model User {
   businessMembershipInvoiceRequests BusinessMembershipInvoiceRequest[]
   driverApplications DriverApplication[]
   deliveryRequests   DeliveryRequest[]
+  recurringBookingSeries RecurringBookingSeries[]
   overageInvoicePeriods OverageInvoicePeriod[]
   overageLineItems   OverageLineItem[]
   promoRedemptions   PromoRedemption[]
@@ -426,6 +427,39 @@ model BusinessMembershipInvoiceRequest {
   @@index([invoiceWorkflowType])
   @@index([planName])
   @@index([userId])
+}
+
+model RecurringBookingSeries {
+  id              String      @id @default(cuid())
+  userId          String
+  sourceRequestId String
+  idempotencyKey  String
+  serviceType     ServiceType
+  addresses       String[]
+  intervalDays    Int
+  timeZone        String
+  firstLocalTime  String
+  canceledAt      DateTime?
+  createdAt       DateTime    @default(now())
+
+  owner User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sourceRequest DeliveryRequest @relation(fields: [sourceRequestId], references: [id], onDelete: Restrict)
+  occurrences RecurringBookingOccurrence[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+}
+
+model RecurringBookingOccurrence {
+  id              String   @id @default(cuid())
+  seriesId        String
+  scheduledAt     DateTime
+  deliveryRequestId String? @unique
+
+  series RecurringBookingSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  deliveryRequest DeliveryRequest? @relation(fields: [deliveryRequestId], references: [id], onDelete: Restrict)
+
+  @@unique([seriesId, scheduledAt])
 }
 
 model BusinessMembershipAgreement {
@@ -627,6 +661,9 @@ model DeliveryRequest {
   otwTrueBenefitYear  Int?
   otwTrueEmployeeId   String?
   otwTrueEmployee     OtwTrueEmployee? @relation(fields: [otwTrueEmployeeId], references: [id])
+
+  sourceRecurringSeries RecurringBookingSeries[]
+  recurringOccurrence RecurringBookingOccurrence?
 
   @@index([userId])
   @@index([status])
