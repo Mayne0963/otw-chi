@@ -7,7 +7,7 @@ import { reserveDriverPayout, settleDriverPayout } from '@/lib/driver-payout';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { revalidatePath } from 'next/cache';
-import { assertDriverAssignmentCapacity, DriverCapacityError, DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
+import { assertDriverAssignmentEligible, DriverAssignmentConflict, DriverCapacityError, DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
 import {
   completeDeliveryRequest as completeDeliveryRequestLifecycle,
   markDriverArrived as markDriverArrivedLifecycle,
@@ -218,7 +218,7 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
   let updatedRequestId = requestId;
   try {
     const updated = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await assertDriverAssignmentCapacity(tx, driverProfile.id, requestId);
+      await assertDriverAssignmentEligible(tx, driverProfile.id, requestId);
       const assignedAt = new Date();
       const assignment = await tx.deliveryRequest.updateMany({
         where: { id: requestId, status: 'REQUESTED', assignedDriverId: null },
@@ -251,6 +251,9 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
     if (!updated) return { ok: false, code: 'ALREADY_ASSIGNED', error: 'Job is no longer available' };
     updatedRequestId = updated.id;
   } catch (error) {
+    if (error instanceof DriverAssignmentConflict) {
+      return { ok: false, code: 'NOT_DISPATCHABLE', error: error.message };
+    }
     if (error instanceof DriverCapacityError) {
       return { ok: false, code: 'DRIVER_BUSY', error: error.message };
     }

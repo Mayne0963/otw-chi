@@ -1,4 +1,6 @@
 import { DeliveryRequestStatus, type Prisma } from '@prisma/client';
+import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
+import { DISPATCH_PAYMENT_REQUIRED_ERROR, isDispatchBlockedByPayment } from './request-payment';
 
 export const DRIVER_ACTIVE_REQUEST_STATUSES: DeliveryRequestStatus[] = [
   DeliveryRequestStatus.ASSIGNED,
@@ -22,21 +24,59 @@ export async function lockDriverProfile(tx: Prisma.TransactionClient, driverId: 
 }
 
 /** Run inside the ReadCommitted transaction that writes the assignment. */
-export async function assertDriverAssignmentCapacity(
+export async function assertDriverAssignmentEligible(
   tx: Prisma.TransactionClient,
   driverId: string,
   requestId: string,
+  checkCapacity = true,
 ) {
   // A second assignment must wait for the first commit before reading capacity.
   if (!(await lockDriverProfile(tx, driverId))) throw new Error('Driver not found');
 
-  const active = await tx.deliveryRequest.findFirst({
-    where: {
-      assignedDriverId: driverId,
-      status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
-      id: { not: requestId },
+  if (checkCapacity) {
+    const active = await tx.deliveryRequest.findFirst({
+      where: {
+        assignedDriverId: driverId,
+        status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
+        id: { not: requestId },
+      },
+      select: { id: true },
+    });
+    if (active) throw new DriverCapacityError();
+  }
+
+  await tx.$queryRaw`SELECT "id" FROM "DeliveryRequest" WHERE "id" = ${requestId} FOR UPDATE`;
+  const request = await tx.deliveryRequest.findUnique({
+    where: { id: requestId },
+    select: {
+      userId: true, serviceType: true, otwTrueBenefitType: true, dispatchAt: true, quoteBreakdown: true,
+      paymentRequired: true, deliveryFeePaid: true, deliveryFeeCents: true,
+      overageBillingMode: true, overageMiles: true, overageStatus: true,
     },
-    select: { id: true },
   });
-  if (active) throw new DriverCapacityError();
+  if (!request) throw new DriverAssignmentConflict('Request is no longer available');
+  if (!deliveryDispatchActive(request)) throw new DriverAssignmentConflict(DELIVERY_DISPATCH_INACTIVE);
+  if (isDispatchBlockedByPayment(request)) throw new DriverAssignmentConflict(DISPATCH_PAYMENT_REQUIRED_ERROR);
+
+  const now = Date.now();
+  if (request.dispatchAt && request.dispatchAt.getTime() > now) {
+    throw new DriverAssignmentConflict('Request is scheduled and not dispatchable yet');
+  }
+  if (request.overageBillingMode === 'INSTANT' && request.overageMiles > 0 && request.overageStatus !== 'PAID') {
+    throw new DriverAssignmentConflict('Request overage payment is not settled yet');
+  }
+
+  const driver = await tx.driverProfile.findUniqueOrThrow({ where: { id: driverId }, select: { userId: true } });
+  if (driver.userId === request.userId) throw new DriverAssignmentConflict('Drivers cannot accept their own requests');
+
+  const quote = request.quoteBreakdown;
+  const preferences = quote && typeof quote === 'object' && !Array.isArray(quote) ? quote.dispatchPreferences : null;
+  if (preferences && typeof preferences === 'object' && !Array.isArray(preferences) &&
+      preferences.lockToPreferred === true && typeof preferences.preferredDriverId === 'string' &&
+      preferences.preferredDriverId && preferences.preferredDriverId !== driverId &&
+      typeof preferences.lockExpiresAtIso === 'string' && Date.parse(preferences.lockExpiresAtIso) > now) {
+    throw new DriverAssignmentConflict('Request is reserved for a preferred driver');
+  }
 }
+
+export class DriverAssignmentConflict extends Error {}

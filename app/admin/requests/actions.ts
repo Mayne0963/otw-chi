@@ -5,7 +5,7 @@ import { adminLifecycleError, adminRequestStatusOptions, applyAdminRequestLifecy
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
 import { getPrisma } from '@/lib/db';
 import { requireRole } from '@/lib/auth/roles';
-import { assertDriverAssignmentCapacity, DriverCapacityError, DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
+import { assertDriverAssignmentEligible, DriverAssignmentConflict, DriverCapacityError, DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
 import { DISPATCH_PAYMENT_REQUIRED_ERROR, isDispatchBlockedByPayment } from '@/lib/request-payment';
 import { createSystemRequestMessage, DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE } from '@/lib/request-chat';
 import { redirect } from 'next/navigation';
@@ -128,8 +128,8 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
 
     try {
       await prisma.$transaction(async (tx) => {
-        if (newAssignment && nextDriverId && DRIVER_ACTIVE_REQUEST_STATUSES.includes(nextStatus)) {
-          await assertDriverAssignmentCapacity(tx, nextDriverId, id);
+        if (newAssignment && nextDriverId) {
+          await assertDriverAssignmentEligible(tx, nextDriverId, id, DRIVER_ACTIVE_REQUEST_STATUSES.includes(nextStatus));
         }
         const activated = newAssignment && nextStatus === 'ASSIGNED';
         const assignedAt = new Date();
@@ -155,7 +155,7 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
         }
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
-      const message = error instanceof DriverCapacityError || error instanceof StaleAdminRequestError
+      const message = error instanceof DriverCapacityError || error instanceof DriverAssignmentConflict || error instanceof StaleAdminRequestError
         ? error.message : 'Unable to save changes right now. Please try again.';
       redirect(errorPath(message));
     }

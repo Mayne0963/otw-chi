@@ -7,7 +7,7 @@ import { DeliveryLifecycleConflict, completeDeliveryRequest, markDriverArrived, 
 import { DeliveryCancellationConflict, cancelDeliveryRequest } from '@/lib/delivery-submit';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
-import { assertDriverAssignmentCapacity, DriverCapacityError } from '@/lib/driver-assignment';
+import { assertDriverAssignmentEligible, DriverAssignmentConflict, DriverCapacityError } from '@/lib/driver-assignment';
 import {
   DISPATCH_PAYMENT_REQUIRED_ERROR,
   isDispatchBlockedByPayment,
@@ -138,7 +138,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
     const updated = await prisma.$transaction(async (tx) => {
       if (to === DeliveryRequestStatus.ASSIGNED && request.assignedDriverId) {
-        await assertDriverAssignmentCapacity(tx, request.assignedDriverId, request.id);
+        await assertDriverAssignmentEligible(tx, request.assignedDriverId, request.id);
       }
       const now = new Date();
       const transition = await tx.deliveryRequest.updateMany({
@@ -169,6 +169,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     return NextResponse.json({ success: true, request: updated });
   } catch (e) {
+    if (e instanceof DriverAssignmentConflict) {
+      return NextResponse.json({ success: false, error: e.message }, { status: 409 });
+    }
     if (e instanceof DriverCapacityError) {
       return NextResponse.json({ success: false, error: e.message }, { status: 400 });
     }

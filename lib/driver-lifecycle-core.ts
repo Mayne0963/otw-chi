@@ -1,7 +1,7 @@
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
 import { DeliveryRequestStatus, DriverEarningStatus, Prisma, Role } from '@prisma/client';
 import { calculateDriverPayCents } from './driver-pay';
-import { assertDriverAssignmentCapacity, lockDriverProfile } from './driver-assignment';
+import { assertDriverAssignmentEligible, lockDriverProfile } from './driver-assignment';
 import {
   DISPATCH_PAYMENT_REQUIRED_ERROR,
   isDispatchBlockedByPayment,
@@ -26,7 +26,6 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
         assignedDriverId: true,
         serviceType: true,
         otwTrueBenefitType: true,
-        quoteBreakdown: true,
         userId: true,
         paymentRequired: true,
         deliveryFeePaid: true,
@@ -64,26 +63,9 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
     if (request.userId === driverProfile.userId) {
       throw new Error('Drivers cannot accept their own requests');
     }
-    await assertDriverAssignmentCapacity(tx, driverId, requestId);
+    await assertDriverAssignmentEligible(tx, driverId, requestId);
 
     const now = new Date();
-    const breakdown = request.quoteBreakdown as unknown as {
-      dispatchPreferences?: {
-        preferredDriverId?: string | null;
-        lockToPreferred?: boolean;
-        lockExpiresAtIso?: string | null;
-      };
-    } | null;
-    const preferredDriverId = breakdown?.dispatchPreferences?.preferredDriverId ?? null;
-    const lockToPreferred = Boolean(breakdown?.dispatchPreferences?.lockToPreferred);
-    const lockExpiresAtIso = breakdown?.dispatchPreferences?.lockExpiresAtIso ?? null;
-    if (lockToPreferred && preferredDriverId && lockExpiresAtIso) {
-      const expires = new Date(lockExpiresAtIso);
-      if (!Number.isNaN(expires.getTime()) && now.getTime() < expires.getTime() && driverId !== preferredDriverId) {
-        throw new Error('Request is reserved for a preferred driver');
-      }
-    }
-
     const assignment = await tx.deliveryRequest.updateMany({
       where: { id: requestId, status: DeliveryRequestStatus.REQUESTED, assignedDriverId: null },
       data: {

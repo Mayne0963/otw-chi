@@ -257,3 +257,37 @@ it('accrues driver earnings through the actual admin completion action', async (
   expect(await db.driverEarnings.findUnique({ where: { driverId: driver.id } })).toMatchObject({ tipCents: 120 });
   expect(await db.driverTimeLog.count({ where: { deliveryRequestId: order.id, endTime: { not: null } } })).toBe(1);
 });
+
+it('enforces a preferred-driver reservation across assignment entry points until it expires', async () => {
+  const { driver, profile, otherProfile, order } = await fixture();
+  const adminId = randomUUID();
+  const admin = await db.user.create({
+    data: { id: adminId, email: adminId + '@example.invalid', neonAuthId: adminId, role: 'ADMIN' },
+  });
+  const preference = (expires: number) => ({
+    dispatchPreferences: { preferredDriverId: otherProfile.id, lockToPreferred: true,
+      lockExpiresAtIso: new Date(expires).toISOString() },
+  });
+  await db.deliveryRequest.update({
+    where: { id: order.id }, data: { quoteBreakdown: preference(Date.now() + 60_000) },
+  });
+  currentUser.mockResolvedValue(driver);
+  expect((await assign(post({ id: order.id, driverProfileId: profile.id }))).status).toBe(409);
+  expect(await acceptJob(order.id)).toMatchObject({ ok: false, error: 'Request is reserved for a preferred driver' });
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('reserved for a preferred driver');
+  currentUser.mockResolvedValue(admin);
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id))).rejects.toThrow('reserved+for+a+preferred+driver');
+  await expect(updateRequestAction(adminForm(order.id, 'REQUESTED', profile.id))).rejects.toThrow('reserved+for+a+preferred+driver');
+
+  await db.deliveryRequest.update({ where: { id: order.id }, data: { assignedDriverId: profile.id } });
+  expect((await transition(order.id, 'ASSIGNED')).status).toBe(409);
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+  expect(await db.requestMessage.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+  expect(await db.driverTimeLog.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+
+  await db.deliveryRequest.update({
+    where: { id: order.id }, data: { quoteBreakdown: preference(Date.now() - 1000) },
+  });
+  expect((await transition(order.id, 'ASSIGNED')).status).toBe(200);
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(1);
+});
