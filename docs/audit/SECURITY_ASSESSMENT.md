@@ -15,3 +15,5 @@ Mobile Chrome independently exercised the visible signup, login and logout contr
 ## Public lead metadata and forecast integrity
 
 Anonymous intake could inject server-shaped revenueQualification and salesWorkflow metadata into the Command pipeline by claiming /order attribution. Remediation isolates client metadata and requires a dedicated database qualificationSource populated only by authenticated server booking code. Legacy data remains untrusted and excluded from forecasts. Local PostgreSQL tests cover both new and legacy forgery, normal qualification and admin denial. Hosted verification follows the candidate. No collected-funds impact was established. See [migration and rollback notes](../lead-qualification-security.md).
+
+Hosted 09054f0 independently verified public metadata isolation, rejection of a top-level server source, middleware anonymous denial, and valid authenticated booking source persistence. All four CI workflows passed. [Hosted evidence](evidence/hosted-lead-trust-09054f0.json) records this scope. Admin-rendered pipeline behavior has isolated PostgreSQL evidence and awaits hosted administrator verification.

@@ -1,0 +1,74 @@
+{
+  "revision": "09054f00531853c1c49bbe7a158e34e383d03d3e",
+  "deployment": "dpl_51F3fdqdo7yFewx7LqpH8Uv4Nfnx",
+  "public_api_checks": [
+    {
+      "check": "public_lead_accepted",
+      "passed": true
+    },
+    {
+      "check": "top_level_server_source_rejected",
+      "passed": true
+    },
+    {
+      "check": "anonymous_command_denied_by_middleware",
+      "passed": true,
+      "status": 401
+    }
+  ],
+  "mobile_booking_checks": [
+    {
+      "check": "browser_registration",
+      "passed": true
+    },
+    {
+      "check": "browser_session_customer",
+      "passed": true
+    },
+    {
+      "check": "selected_route_visible",
+      "passed": true
+    },
+    {
+      "check": "inactive_request_accepted",
+      "passed": true
+    },
+    {
+      "check": "no_payment_required",
+      "passed": true
+    },
+    {
+      "check": "visible_confirmation",
+      "passed": true
+    },
+    {
+      "check": "visible_no_payment_taken",
+      "passed": true
+    },
+    {
+      "check": "returns_home",
+      "passed": true
+    }
+  ],
+  "database": {
+    "public_lead": {
+      "qualificationSource": null,
+      "root_qualification": false,
+      "root_sales": false,
+      "root_owner": false,
+      "client_qualification": true,
+      "client_sales": true
+    },
+    "authenticated_booking": {
+      "qualificationSource": "AUTHENTICATED_BOOKING_V1",
+      "root_qualification": true
+    },
+    "orders": 0,
+    "payments": 0,
+    "migrations_applied": 56,
+    "schema_drift": false
+  },
+  "CI": "all four workflows passed",
+  "slack_bindings_absent": true,
+  "hosted_admin_pipeline_render": "unverified"
+}
