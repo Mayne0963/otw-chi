@@ -74,4 +74,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Command gross receipts and recorded maintenance costs | Tested | PostgreSQL reconciles explicit live/test modes, legacy unclassified receipts, per-vehicle costs, missing amounts and access denial. Hosted verification and complete operating profit remain open. |
 | Command platform refunds and receipt movement | Tested | Succeeded USD platform refund totals use provider-created timestamps and explicit mode. Historical ingestion and fees remain open. |
 
-| Shared booking and action notifications | Tested | Existing toast renderer restored at root. Local mobile browser confirms booking notification survives navigation. Hosted correction verification pending. |
+| Shared booking and action notifications | Staging verified | Root renderer restored. Hosted mobile 2c142b8 displays booking confirmation and no-payment wording after scheduled weekly submission. All four workflows passed. No production release. |

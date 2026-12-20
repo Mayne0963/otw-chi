@@ -1,0 +1,56 @@
+{
+  "revision": "2c142b86438f7095be5fd9ad2769ddf6769aeb66",
+  "deployment": "dpl_BMPzmXtSHpk6Y88zzS46Q7YXxhXv",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "checks": [
+    {
+      "check": "browser_registration",
+      "passed": true
+    },
+    {
+      "check": "browser_session_customer",
+      "passed": true
+    },
+    {
+      "check": "selected_route_visible",
+      "passed": true
+    },
+    {
+      "check": "inactive_request_accepted",
+      "passed": true
+    },
+    {
+      "check": "no_payment_required",
+      "passed": true
+    },
+    {
+      "check": "visible_confirmation",
+      "passed": true
+    },
+    {
+      "check": "visible_no_payment_taken",
+      "passed": true
+    },
+    {
+      "check": "returns_home",
+      "passed": true
+    }
+  ],
+  "database": {
+    "leads": 1,
+    "status": "PENDING_CONFIRMATION",
+    "frequency": "WEEKLY",
+    "scheduled": true,
+    "orders": 0,
+    "payments": 0
+  },
+  "ci": {
+    "dependency_security": "passed",
+    "repository_audit": "passed",
+    "profit_checks": "passed",
+    "CI": "passed"
+  }
+}
