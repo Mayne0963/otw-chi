@@ -17,3 +17,9 @@ The follow-up live mobile inspection found nine visible booking controls with no
 An isolated checkout used a frozen install of the committed dependencies and synthetic anonymous read responses. Eleven affected controls were found by their labels and focused. Switching to scheduled delivery exposed the labeled date and time inputs. All eleven controls were reached by Tab, and no unnamed visible controls remained in that sampled form. [Live before](evidence/booking-labels-production-before.json) and [isolated after](evidence/booking-labels-isolated-after.json).
 
 All 201 unit tests, TypeScript and scoped lint passed in that isolated checkout, with the existing image warning. The separate uncommitted dependency upgrades in the normal worktree triggered React Compiler lint errors and remain outside this change. Screen reader output, color contrast and authenticated benefit/payment branches remain unverified.
+
+## Contact submission feedback
+
+The contact form previously returned no visible feedback for invalid input, allowed primary persistence errors to escape, and read asynchronous search parameters synchronously. The correction uses accessible field and form alerts, retains submitted values on storage failure, shows sending state, and awaits the confirmation parameters.
+
+Three isolated PostgreSQL regressions exercise rejection, save failure followed by recovery, and failure of secondary analytics/lead writes after the primary contact is saved. The [mobile browser evidence](evidence/contact-isolated-browser.json) verifies validation messages, retained text, storage failure feedback and confirmation rendering. This browser run used a dummy database for its failed save and created no production message. Rate limiting, duplicate submission prevention and current hosted authenticated handling require separate checks.

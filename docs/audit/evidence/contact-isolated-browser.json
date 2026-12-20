@@ -1,0 +1,7 @@
+{
+  "validationFeedback": true,
+  "storageFailureFeedback": true,
+  "retained": true,
+  "falseConfirmation": false,
+  "confirmationQueryRendered": true
+}
