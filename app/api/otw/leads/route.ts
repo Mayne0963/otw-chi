@@ -120,7 +120,7 @@ export async function POST(request: Request) {
         serviceType: parsed.data.serviceType ?? undefined,
         sourcePage: normalizeOptionalText(parsed.data.sourcePage) ?? undefined,
         message: normalizeOptionalText(parsed.data.message) ?? undefined,
-        metadata: (parsed.data.metadata ?? undefined) as Prisma.InputJsonValue | undefined,
+        metadata: parsed.data.metadata ? { clientMetadata: parsed.data.metadata } as Prisma.InputJsonValue : undefined,
       },
       select: { id: true },
     });

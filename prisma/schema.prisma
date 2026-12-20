@@ -324,6 +324,7 @@ model ContactMessage {
 
 model OtwLead {
   id           String              @id @default(cuid())
+  qualificationSource String?
   name         String?
   email        String?
   phone        String?

@@ -444,3 +444,13 @@ Verification on the pinned dependency graph in the disposable checkout passed 21
 ## Hosted default planning regression
 
 Immutable Preview bd04323 at dpl_7GCCDtxFHe6wYrgncGUykZAxTCFC reached READY and all four GitHub workflows passed. Eight mobile browser checks passed for visible registration, CUSTOMER session, address selection, scheduled weekly STORE request, lead-only response, no-payment flags, visible confirmation and home navigation. Read-only OTW synthetic database inspection confirmed the complete unchanged default configuration in the saved profit estimate, 2499 estimated cents, unverified routing and PENDING_CONFIRMATION status. Operational orders and payments remained zero. Hosted custom overrides remain unverified. Evidence is docs/audit/evidence/hosted-planning-defaults-bd04323.json. Production environment and deployment were unchanged.
+
+## Lead forecast trust boundary remediation
+
+Business workflow inspection found that anonymous /api/otw/leads accepted arbitrary root metadata and sourcePage. Command trusted revenueQualification version 1 on /order leads, so a public caller could fabricate forecast amounts, priority and sales state. This affected pipeline integrity. Recorded Stripe collections are calculated independently.
+
+Public metadata now persists inside clientMetadata. New authenticated booking leads set qualificationSource AUTHENTICATED_BOOKING_V1 in a dedicated nullable database column that public payloads cannot populate. Command requires that source and separately reports unverified booking-source counts. Legacy records remain intact and unqualified. They must not be blindly backfilled from old metadata. No production records or settings changed.
+
+All 56 migrations replayed on a fresh disposable PostgreSQL database with no schema drift. The additive column also applied to OTW's isolated otw_synthetic_staging database using Neon, followed by Prisma migrate resolve --applied for the exact manually executed migration. The Preview runtime target was independently verified by host, database, role and synthetic guard before recording its migration. Staging now records 56 applied migrations and zero stamped legacy leads.
+
+Initial verification passed 30 integration cases across lead trust, booking and Command financial suites, 219 unit tests, TypeScript and scoped ESLint. Final booking assertion and staging schema checks follow. No production migration authorization is inferred from earlier approvals. Business proposal delivery and complete commercial journey remain open.

@@ -10,7 +10,7 @@ import type { CommandFinancialEvidence } from '@/lib/command-financial-evidence'
 
 type SummaryResponse = {
   financialEvidence?: CommandFinancialEvidence;
-  command?: {windowDays:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;dueFollowUps:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean;stage:string;followUpAt:string|null;salesNote:string}>};
+  command?: {windowDays:number;unverifiedBookingLeads:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;dueFollowUps:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean;stage:string;followUpAt:string|null;salesNote:string}>};
   totals: {
     leads: number;
     events: number;
@@ -251,6 +251,7 @@ export default function AdminOtwAnalyticsPage() {
           </OtwCard>}
           {summary.command && <OtwCard className="p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Recurring revenue pipeline</h2>
+            <p className="mt-2 text-xs text-white/60">{summary.command.unverifiedBookingLeads} booking-source leads lack server qualification and are excluded from these forecasts. Review and requalify legacy leads before relying on their estimates.</p>
             <p className="text-xs text-white/60">Last 30 days of booking leads. Forecasts, not contracted or collected revenue. Highest forecast per customer email; {summary.command.truncated?'limited to latest 1,000 bookings.':'up to 1,000 bookings.'}</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <OtwStatPill label="Unique prospects" value={String(summary.command.uniqueProspects)} tone="neutral"/>

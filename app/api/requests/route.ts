@@ -159,6 +159,7 @@ export async function POST(req: Request) {
           email: user.email,
           phone: user.customerProfile?.phone || undefined,
           interestType: data.customerType === 'BUSINESS' ? 'BUSINESS_ACCOUNT' : 'SERVICE_REQUEST',
+          qualificationSource: 'AUTHENTICATED_BOOKING_V1',
           serviceType: leadServiceType,
           sourcePage: '/order',
           message: data.notes || undefined,

@@ -77,3 +77,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Shared booking and action notifications | Staging verified | Root renderer restored. Hosted mobile 2c142b8 displays booking confirmation and no-payment wording after scheduled weekly submission. All four workflows passed. No production release. |
 
 | Configurable preliminary planning assumptions | Tested | Strict server configuration, unchanged defaults, saved snapshot and price-stable retry. Unit and isolated PostgreSQL evidence. Hosted override verification and financial administration remain open. |
+
+| Lead intake qualification trust boundary | Tested | Public metadata isolated, database server source required for forecasts, legacy leads counted as unverified. PostgreSQL covers forged metadata, booking source and access denial. Hosted candidate verification pending. |

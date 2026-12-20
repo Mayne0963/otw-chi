@@ -229,6 +229,7 @@ it('snapshots configured planning assumptions without creating an operational bo
   const result = await response.json();
   expect(result).toMatchObject({ leadOnly: true, paymentRequired: false });
   const saved = await db.otwLead.findUniqueOrThrow({ where: { id: result.id } });
+  expect(saved.qualificationSource).toBe('AUTHENTICATED_BOOKING_V1');
   const metadata = saved.metadata as { profitEstimate: { config: { laborCentsPerHour: number; targetMargin: number }; priceCents: number } };
   expect(metadata.profitEstimate.config).toMatchObject({ laborCentsPerHour: 4000, targetMargin: 0.3 });
   expect(metadata.profitEstimate.priceCents).toBe(result.estimatedPriceCents);

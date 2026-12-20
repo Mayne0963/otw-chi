@@ -150,9 +150,14 @@ export async function GET() {
 
   const windowStart = new Date(Date.now()-30*86400000);
   const bookingLeads = await prisma.otwLead.findMany({
-    where:{sourcePage:'/order',createdAt:{gte:windowStart}},
+    where:{sourcePage:'/order',qualificationSource:'AUTHENTICATED_BOOKING_V1',createdAt:{gte:windowStart}},
     orderBy:{createdAt:'desc'},take:1001,
     select:{id:true,name:true,email:true,createdAt:true,metadata:true},
+  });
+  const unverifiedBookingLeads = await prisma.otwLead.count({
+    where: { sourcePage: '/order', createdAt: { gte: windowStart }, OR: [
+      { qualificationSource: null }, { qualificationSource: { not: 'AUTHENTICATED_BOOKING_V1' } },
+    ] },
   });
   const record=(v:unknown):Record<string,unknown>=>v && typeof v==='object' && !Array.isArray(v)?v as Record<string,unknown>:{};
   const number=(v:unknown)=>typeof v==='number' && Number.isFinite(v) && v>=0?v:0;
@@ -166,7 +171,7 @@ export async function GET() {
   for(const p of prospects){const k=p.email?.trim().toLowerCase()||p.id; if(!unique.has(k)||unique.get(k)!.forecastCents<p.forecastCents)unique.set(k,p);}
   const pipeline=[...unique.values()];
   const open=pipeline.filter(p=>!['WON','LOST'].includes(p.stage));
-  const command={windowDays:30,truncated:bookingLeads.length>1000,qualifiedLeads:prospects.length,uniqueProspects:pipeline.length,dueFollowUps:open.filter(p=>p.followUpAt && Date.parse(p.followUpAt)<=Date.now()).length,highPriority:open.filter(p=>p.priority==='HIGH').length,forecastCents:open.reduce((s,p)=>s+p.forecastCents,0),forecastProfitCents:open.reduce((s,p)=>s+p.forecastProfitCents,0),prospects:pipeline.sort((a,b)=>b.score-a.score).slice(0,50)};
+  const command={windowDays:30,unverifiedBookingLeads,truncated:bookingLeads.length>1000,qualifiedLeads:prospects.length,uniqueProspects:pipeline.length,dueFollowUps:open.filter(p=>p.followUpAt && Date.parse(p.followUpAt)<=Date.now()).length,highPriority:open.filter(p=>p.priority==='HIGH').length,forecastCents:open.reduce((s,p)=>s+p.forecastCents,0),forecastProfitCents:open.reduce((s,p)=>s+p.forecastProfitCents,0),prospects:pipeline.sort((a,b)=>b.score-a.score).slice(0,50)};
   return NextResponse.json({
     command,
     financialEvidence,
