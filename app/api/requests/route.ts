@@ -20,6 +20,7 @@ import { getMembershipPlanPerks, resolveDeliveryPaymentPreferenceByPlan } from '
 import { getProfitRoadRoute } from '@/lib/otw-profit-routing';
 import { qualifyRevenueLead } from '@/lib/otw-revenue-engine';
 import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
+import { getProfitConfig } from '@/lib/otw-profit-config';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import {
   DEFAULT_DISPATCH_LEAD_MINUTES,
@@ -141,7 +142,7 @@ export async function POST(req: Request) {
       const roadRoute=!program && key && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=90 && Math.abs(lng)<=180
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
-      const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
+      const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute,config:getProfitConfig()});
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
       const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
@@ -149,7 +150,7 @@ export async function POST(req: Request) {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))::text`;
         const existing = await tx.otwLead.findFirst({
           where: { sourcePage:'/order', createdAt:{gte:new Date(Date.now()-120000)}, metadata:{path:['bookingFingerprint'],equals:fingerprint} },
-          select:{id:true},
+          select:{id:true,metadata:true},
         });
         if(existing) return existing;
         return tx.otwLead.create({
@@ -183,10 +184,13 @@ export async function POST(req: Request) {
             dropoffInstructions: data.dropoffInstructions ?? null,
           },
         },
-        select: { id: true },
+        select: { id: true, metadata: true },
       });
       });
-      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity?.priceCents ?? null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
+      const savedEstimate = z.object({
+        profitEstimate: z.object({ priceCents: z.number().int().nonnegative() }).nullable(),
+      }).safeParse(lead.metadata);
+      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: savedEstimate.success ? savedEstimate.data.profitEstimate?.priceCents ?? null : null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
     const key=z.string().uuid().safeParse(req.headers.get('idempotency-key'));

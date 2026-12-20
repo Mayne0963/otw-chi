@@ -221,6 +221,35 @@ it('rejects unroutable requests before creating an order or sending messages', a
   expect(mocks.notify).not.toHaveBeenCalled();
   expect(mocks.email).not.toHaveBeenCalled();
 });
+it('snapshots configured planning assumptions without creating an operational booking', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  vi.stubEnv('OTW_PROFIT_CONFIG_JSON', JSON.stringify({ laborCentsPerHour: 4000, targetMargin: 0.3 }));
+  const response = await order(post(request));
+  expect(response.status).toBe(201);
+  const result = await response.json();
+  expect(result).toMatchObject({ leadOnly: true, paymentRequired: false });
+  const saved = await db.otwLead.findUniqueOrThrow({ where: { id: result.id } });
+  const metadata = saved.metadata as { profitEstimate: { config: { laborCentsPerHour: number; targetMargin: number }; priceCents: number } };
+  expect(metadata.profitEstimate.config).toMatchObject({ laborCentsPerHour: 4000, targetMargin: 0.3 });
+  expect(metadata.profitEstimate.priceCents).toBe(result.estimatedPriceCents);
+  vi.stubEnv('OTW_PROFIT_CONFIG_JSON', '{"minimumCents":100000}');
+  const replay = await order(post(request));
+  expect(await replay.json()).toMatchObject({ id: result.id, estimatedPriceCents: result.estimatedPriceCents });
+  const retained = await db.otwLead.findUniqueOrThrow({ where: { id: result.id } });
+  expect(retained.metadata).toEqual(saved.metadata);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(await db.paymentTransaction.count({ where: { userId } })).toBe(0);
+});
+
+it('rejects invalid planning configuration before saving a misleading lead', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  vi.stubEnv('OTW_PROFIT_CONFIG_JSON', '{"targetMargin":1}');
+  expect((await order(post(request))).status).toBe(500);
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId } });
+  expect(await db.otwLead.count({ where: { email: user.email } })).toBe(0);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+
 it('keeps inactive planning nonbinding when routing is unavailable', async () => {
   vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
   vi.stubEnv('HERE_API_KEY', '');

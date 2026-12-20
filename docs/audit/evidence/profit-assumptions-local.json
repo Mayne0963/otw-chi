@@ -1,0 +1,13 @@
+{
+  "scope": "preliminary planning configuration and persisted retry price",
+  "validation": {
+    "unit_files": 50,
+    "unit_tests": 219,
+    "booking_integration_tests": 26,
+    "typescript": "passed",
+    "scoped_lint": "passed"
+  },
+  "environment": "disposable local PostgreSQL with simulated providers",
+  "hosted_overrides": "unverified",
+  "production_changes": false
+}

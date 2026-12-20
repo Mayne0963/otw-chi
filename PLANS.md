@@ -67,3 +67,5 @@ Contact admission acceptance — new valid messages use shared PostgreSQL hourly
 In-project staging acceptance — a new empty database on a verified nonproduction OTW Neon branch may host synthetic tests when schema-only branching is unavailable. Verify its database name, zero initial customer records, migrated schema, scoped runtime permissions and inability to read inherited customer tables. Bind only the designated Preview branch and retain isolated Auth and provider settings.
 
 Notification acceptance — the shared toast renderer mounts once in the root layout. Booking confirmation and no-payment wording remain visible after navigation on mobile. Verify the corrected hosted candidate independently before assigning staging verified status.
+
+Planning assumptions acceptance — unset configuration preserves current rates. Strict server JSON permits supported cost and margin overrides only. Invalid or imprecise assumptions fail before lead persistence. Saved estimates retain their resolved assumptions, and a duplicate request returns the stored price even after configuration changes. Confirm no operational orders or payments from these inactive planning paths.
