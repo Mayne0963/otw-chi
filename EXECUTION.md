@@ -362,3 +362,9 @@ Recorded the production deployment and remote development revision as of 2026-12
 Command now reports gross live Stripe receipts and completed maintenance cost over 30 days, with unclassified receipt totals and missing maintenance costs. Added provider-mode evidence to new receipts and indexes for the bounded report. All 139 PostgreSQL integrations, 197 unit tests and TypeScript passed. Scoped lint reported the existing explicit-any warning in the Stripe handler. All 54 migrations replayed with no local schema drift. A fresh audit of the committed dependency graph found no high or critical advisories in either scope; low and moderate evidence remains in the security assessment.
 
 Next deepen the V3 matrix against normal synthetic customer and business flows, then verify an exact isolated hosted candidate without live payments or communication. A schema-only database in the requested OTW Neon project remains unresolved. The prior live production release is unaffected by this checkpoint.
+
+## Command refund evidence reconciliation
+
+Extended the rolling receipt report with succeeded platform USD Stripe refunds, using provider creation time and explicit mode. The dashboard displays gross live receipts, recorded refunds and their signed difference, alongside the existing maintenance evidence. Refunds against previous-period payments are retained in the current period. Pending, failed, connected-account and non-USD records are excluded from this platform subtotal. Test refund totals remain separately available in the API. Provider fees and complete historical reconciliation remain open.
+
+The PostgreSQL reporting regression passed with exact interval boundaries, explicit live/test mode, prior-payment refunds and negative movement. TypeScript and scoped lint passed. No migration. Local unrelated dependency edits remain excluded. Hosted financial workflow and complete provider reconciliation remain unverified.

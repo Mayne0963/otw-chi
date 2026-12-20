@@ -5,7 +5,7 @@ const dayMilliseconds = 86_400_000;
 
 export async function readCommandFinancialEvidence(db: PrismaClient, asOf: Date) {
   const startsAt = new Date(asOf.getTime() - windowDays * dayMilliseconds);
-  const [maintenance, receipts] = await Promise.all([
+  const [maintenance, receipts, refunds] = await Promise.all([
     db.fleetMaintenanceWindow.groupBy({
       by: ['vehicleId'],
       where: { outcome: 'COMPLETED', closedAt: { gte: startsAt, lt: asOf } },
@@ -23,6 +23,17 @@ export async function readCommandFinancialEvidence(db: PrismaClient, asOf: Date)
         AND "stripeReference" IS NOT NULL AND "amountCents" >= 0
         AND "createdAt" >= ${startsAt} AND "createdAt" < ${asOf}
     `,
+    db.stripeRefund.groupBy({
+      by: ['livemode'],
+      where: {
+        stripeAccountId: 'platform',
+        currency: 'usd',
+        status: 'succeeded',
+        stripeCreatedAt: { gte: startsAt, lt: asOf },
+      },
+      _sum: { amountMinor: true },
+      _count: { _all: true },
+    }),
   ]);
   const vehicles = await db.fleetVehicle.findMany({
     where: { id: { in: maintenance.map(({ vehicleId }) => vehicleId) } },
@@ -41,12 +52,20 @@ export async function readCommandFinancialEvidence(db: PrismaClient, asOf: Date)
     };
   }).sort((a, b) => b.costCents - a.costCents || a.code.localeCompare(b.code));
   const [receipt] = receipts;
+  const liveRefund = refunds.find((refund) => refund.livemode);
+  const testRefund = refunds.find((refund) => !refund.livemode);
+  const liveRefundCents = liveRefund?._sum.amountMinor ?? 0;
+  const liveReceiptsLessRefundsCents = Number(receipt.live) - liveRefundCents;
   return {
     windowDays,
     startsAt: startsAt.toISOString(),
     endsAt: asOf.toISOString(),
     grossLiveReceiptCents: Number(receipt.live),
     testReceiptCents: Number(receipt.test),
+    liveRefundCents,
+    liveRefundCount: liveRefund?._count._all ?? 0,
+    testRefundCents: testRefund?._sum.amountMinor ?? 0,
+    liveReceiptsLessRefundsCents,
     unclassifiedReceiptCents: Number(receipt.unclassified),
     unclassifiedReceiptCount: Number(receipt.unclassifiedCount),
     maintenance: {

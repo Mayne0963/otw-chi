@@ -209,11 +209,14 @@ export default function AdminOtwAnalyticsPage() {
           {summary.financialEvidence && <OtwCard className="p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Recorded receipts and fleet maintenance</h2>
             <p className="text-sm text-white/70">
-              Last {summary.financialEvidence.windowDays} days. Stripe receipts are gross of fees and refunds.
+              Last {summary.financialEvidence.windowDays} days. Receipts use their recorded dates.
+              Succeeded USD platform refunds use their Stripe creation dates. Fees remain unreconciled.
               Maintenance costs come from completed work orders.
             </p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <OtwStatPill label="Gross live Stripe receipts" value={money(summary.financialEvidence.grossLiveReceiptCents)} tone="gold" />
+              <OtwStatPill label="Recorded live refunds" value={money(summary.financialEvidence.liveRefundCents)} tone="neutral" />
+              <OtwStatPill label="Live receipts less recorded refunds" value={money(summary.financialEvidence.liveReceiptsLessRefundsCents)} tone="neutral" />
               <OtwStatPill label="Recorded maintenance cost" value={money(summary.financialEvidence.maintenance.costCents)} tone="neutral" />
             </div>
             {summary.financialEvidence.unclassifiedReceiptCount > 0 && (

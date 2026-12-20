@@ -57,11 +57,33 @@ it('reconciles maintenance and receipt evidence without counting test, unclassif
     receipt(7000, { createdAt: asOf }),
   ] });
 
+  const refund = (amountMinor: number, changes: Partial<Prisma.StripeRefundCreateManyInput> = {}) => ({
+    stripeAccountId: 'platform', livemode: true, stripeRefundId: 're_' + randomUUID(),
+    amountMinor, currency: 'usd', status: 'succeeded',
+    stripeCreatedAt: offset(-day), lastStripeEventAt: offset(-day), lastStripeEventId: 'evt_' + randomUUID(),
+    ...changes,
+  });
+  await db.stripeRefund.createMany({ data: [
+    refund(2200, { stripeCreatedAt: offset(-30 * day) }),
+    refund(100, { paymentIntentId: 'pi_prior_period' }),
+    refund(50, { livemode: false }),
+    refund(9000, { stripeAccountId: 'acct_synthetic' }),
+    refund(9000, { currency: 'cad' }),
+    refund(9000, { status: 'pending' }),
+    refund(9000, { status: 'failed' }),
+    refund(9000, { stripeCreatedAt: offset(-30 * day - 1) }),
+    refund(9000, { stripeCreatedAt: asOf }),
+  ] });
+
   const evidence = await readCommandFinancialEvidence(db, asOf);
   expect(evidence).toMatchObject({
     windowDays: 30,
     grossLiveReceiptCents: 1900,
     testReceiptCents: 499,
+    liveRefundCents: 2300,
+    liveRefundCount: 2,
+    testRefundCents: 50,
+    liveReceiptsLessRefundsCents: -400,
     unclassifiedReceiptCents: 444,
     unclassifiedReceiptCount: 2,
     maintenance: {
