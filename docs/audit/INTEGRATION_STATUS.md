@@ -10,3 +10,9 @@
 | Resend | Local outbox with simulated responses. | Controlled inbox receipt and permissions. |
 | HERE | Route and quote integration tests with controlled responses. | Current isolated provider call and failure handling. |
 | Upstash and jobs | Repository and deployment configuration. | Verify isolation, failure recovery and alert delivery. |
+
+## In-project staging isolation
+
+The schema-only branch limitation has a verified alternative. The dedicated database otw_synthetic_staging on OTW's nonproduction vercel-dev branch began with zero user tables. All 55 migrations applied with no Prisma schema difference. Its dedicated runtime role has scoped public read/write privileges, no administrative membership, and no SELECT privilege on the inherited database's User table. The new database had zero User and ContactMessage rows before hosted tests.
+
+Development Preview settings now point to that exact database. The build guard validates both hostname and database name. The existing isolated Auth provider is retained. These checks establish a synthetic database target. Current hosted sign-in and transactional journeys still require independent verification on the exact candidate.

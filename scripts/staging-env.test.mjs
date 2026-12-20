@@ -6,6 +6,7 @@ const env = {
   VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001',
   OTW_SYNTHETIC_STAGING: 'true',
   OTW_STAGING_DB_HOST: 'stage-db.example.invalid',
+  OTW_STAGING_DB_NAME: 'otw',
   OTW_STAGING_AUTH_HOST: 'stage-auth.example.invalid',
   DATABASE_URL: 'postgresql://fixture:fixture@stage-db.example.invalid/otw',
   DIRECT_URL: 'postgresql://fixture:fixture@stage-db.example.invalid/otw',
@@ -106,4 +107,13 @@ it('requires explicit business invoice draft staging controls', () => {
   expect(stagingEnvironmentErrors(sandbox)).toEqual([]);
   expect(stagingEnvironmentErrors({ ...sandbox, OTW_STAGING_BUSINESS_STRIPE_DRAFTS: 'false' }))
     .toEqual([expect.stringContaining('OTW_STAGING_BUSINESS_STRIPE_DRAFTS')]);
+});
+
+it.each([
+  ['DATABASE_URL', 'postgresql://fixture:fixture@stage-db.example.invalid/neondb'],
+  ['DIRECT_URL', 'postgresql://fixture:fixture@stage-db.example.invalid/otw?dbname=neondb'],
+  ['DIRECT_URL', 'postgresql://fixture:fixture@stage-db.example.invalid:1234/otw'],
+  ['OTW_STAGING_DB_NAME', undefined],
+])('rejects an unexpected database identity for %s', (key, value) => {
+  expect(stagingEnvironmentErrors({ ...env, [key]: value }).join(' ')).toMatch(/designated staging database and name/);
 });

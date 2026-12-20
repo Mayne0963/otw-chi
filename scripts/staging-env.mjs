@@ -36,9 +36,19 @@ export function stagingEnvironmentErrors(env) {
   }
 
   for (const key of ['DATABASE_URL', 'DIRECT_URL']) {
-    if (!hasHost(env[key], 'postgresql:', env.OTW_STAGING_DB_HOST)) {
-      errors.push(`${key} must point to the designated staging database.`);
+    let valid = false;
+    try {
+      const url = new URL(env[key]);
+      const unsafe = ['host', 'hostaddr', 'port', 'dbname', 'service', 'options'];
+      valid = hasHost(env[key], 'postgresql:', env.OTW_STAGING_DB_HOST) &&
+        Boolean(env.OTW_STAGING_DB_NAME) &&
+        decodeURIComponent(url.pathname.slice(1)) === env.OTW_STAGING_DB_NAME &&
+        (!url.port || url.port === '5432') &&
+        ![...url.searchParams.keys()].some((name) => unsafe.includes(name.toLowerCase()));
+    } catch {
+      valid = false;
     }
+    if (!valid) errors.push(`${key} must point to the designated staging database and name.`);
   }
 
   for (const key of ['NEON_AUTH_BASE_URL', 'NEXT_PUBLIC_NEON_AUTH_URL', 'VITE_NEON_AUTH_URL']) {

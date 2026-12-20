@@ -394,3 +394,11 @@ New contact messages now use PostgreSQL admission locks across workers. The defa
 All 147 integrations passed before the final action feedback regression was added. The final nine-case contact suite passed, including its retained-value quota response and absence of rejected secondary writes. TypeScript and scoped lint passed. All 55 migrations replayed on a fresh disposable PostgreSQL database with no schema drift. The first lock invocation exposed Prisma's inability to deserialize PostgreSQL void; executing that statement without deserializing its result fixed the failure. No tests were removed.
 
 Apply migration 20261218001200_contact_admission to an authorized environment before deploying the change. Quotas must be positive integers. Invalid configuration returns temporary unavailability and retains input. Rolling counts include historical messages by email. Existing rows have no source digest. This limits accepted message volume and does not provide bot screening or volumetric attack protection. Production authorization remains separate.
+
+## OTW in-project synthetic staging database
+
+Created otw_synthetic_staging on the existing nonproduction vercel-dev branch br-noisy-rice-aebpdp6y in project broad-poetry-62276274 (OTW). Catalog inspection found zero user tables before migration. All 55 checked-in migrations applied successfully and Prisma found no schema difference. User and ContactMessage were empty before hosted tests.
+
+Created otw_synthetic_runtime with read_write access scoped to public in the new database. Verification returned no superuser, create-role, create-database, bypass-RLS or neon_superuser membership. The role can insert contacts in staging and cannot SELECT the inherited neondb User table. No inherited application rows were queried.
+
+Updated DATABASE_URL, DIRECT_URL and OTW_STAGING_DB_HOST only for Preview branch otw/customer-acquisition-build-001, and added OTW_STAGING_DB_NAME. The staging guard now validates host, database name, port and redirect-related URL parameters. All 26 staging-guard cases passed. Production settings were not changed. An empty dedicated database provides isolation without requiring schema-only branch creation. Existing isolated Auth remains the sign-in provider. Hosted transactional verification follows the next exact candidate deployment.
