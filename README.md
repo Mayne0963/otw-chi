@@ -2,17 +2,15 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+Use Node.js 22 and pnpm 10.30.2. The committed pnpm lockfile is the dependency source for local development, GitHub Actions and Vercel.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+corepack enable
+pnpm install --frozen-lockfile
 pnpm dev
-# or
-bun dev
 ```
+
+Installation generates the Prisma client using a loopback placeholder. Build and installation do not apply migrations. Validate an isolated database first and run `pnpm prisma:deploy` separately during an authorized release.
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 

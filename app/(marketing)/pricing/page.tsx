@@ -1,3 +1,4 @@
+import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import Link from 'next/link';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
 import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
@@ -5,7 +6,7 @@ import OtwCard from '@/components/ui/otw/OtwCard';
 import { Check } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
-import { getConsumerPlanDisplayPerks } from '@/lib/membership-perks';
+import { stagingMembershipCheckoutAvailable } from '@/lib/staging-membership';
 import OtwLeadCaptureCard from '@/components/analytics/OtwLeadCaptureCard';
 import type { Metadata } from 'next';
 
@@ -25,17 +26,12 @@ export default async function PricingPage() {
     ? await prisma.customerProfile.findUnique({
         where: { userId: user.id },
         select: { phone: true },
+      }).catch(() => {
+        console.warn('Pricing customer profile unavailable');
+        return null;
       })
     : null;
-  const stripeReady =
-    Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-  const consumerPriceIds = {
-    basic: process.env.STRIPE_PRICE_BASIC,
-    plus: process.env.STRIPE_PRICE_PLUS,
-    pro: process.env.STRIPE_PRICE_PRO,
-    elite: process.env.STRIPE_PRICE_ELITE,
-    black: process.env.STRIPE_PRICE_BLACK,
-  } as const;
+  const consumerPriceIds = consumerPriceIdsFromEnv();
 
   const planNames = [
     'OTW BASIC',
@@ -50,41 +46,17 @@ export default async function PricingPage() {
   ];
   const planRecords = await prisma.membershipPlan.findMany({
     where: { name: { in: planNames } },
+    select: { id: true, name: true, stripePriceId: true },
+  }).catch(() => {
+    console.error('Pricing membership catalog unavailable');
+    return null;
   });
-  const planMap = new Map(planRecords.map((plan) => [plan.name, plan]));
-
-  const consumerPlans = [
-    {
-      name: 'OTW BASIC',
-      code: 'basic' as const,
-      price: '$99 / month',
-      features: getConsumerPlanDisplayPerks('OTW BASIC'),
-    },
-    {
-      name: 'OTW PLUS',
-      code: 'plus' as const,
-      price: '$169 / month',
-      features: getConsumerPlanDisplayPerks('OTW PLUS'),
-    },
-    {
-      name: 'OTW PRO',
-      code: 'pro' as const,
-      price: '$269 / month',
-      features: getConsumerPlanDisplayPerks('OTW PRO'),
-    },
-    {
-      name: 'OTW ELITE',
-      code: 'elite' as const,
-      price: '$429 / month',
-      features: getConsumerPlanDisplayPerks('OTW ELITE'),
-    },
-    {
-      name: 'OTW BLACK',
-      code: 'black' as const,
-      price: '$699 / month',
-      features: getConsumerPlanDisplayPerks('OTW BLACK'),
-    },
-  ];
+  const planMap = new Map(planRecords?.map((plan) => [plan.name, plan]));
+  const checkoutAvailable =
+    planRecords !== null &&
+    process.env.OTW_MEMBERSHIP_SALES_ACTIVE === 'true' &&
+    stagingMembershipCheckoutAvailable() &&
+    Boolean(process.env.STRIPE_SECRET_KEY && process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
 
   const businessPlans = [
     {
@@ -125,7 +97,7 @@ export default async function PricingPage() {
         {consumerPlans.map((plan) => {
           const record = planMap.get(plan.name);
           const hasCheckoutPrice = Boolean(consumerPriceIds[plan.code] || record?.stripePriceId);
-          const planDisabled = !stripeReady || !hasCheckoutPrice;
+          const planDisabled = !checkoutAvailable || !hasCheckoutPrice;
           return (
             <OtwCard key={plan.code} className="relative flex flex-col">
               <div className="p-6 flex-1 flex flex-col">
@@ -175,9 +147,9 @@ export default async function PricingPage() {
             Compare Memberships
           </Link>
         </div>
-        {!stripeReady && (
+        {!checkoutAvailable && (
           <p className="text-xs text-amber-200">
-            Stripe checkout is not fully configured. Plans are view-only for now.
+            Online membership checkout is temporarily unavailable. You can still compare plans.
           </p>
         )}
       </div>
@@ -210,6 +182,7 @@ export default async function PricingPage() {
         <h2 className="text-2xl font-semibold">Business</h2>
         <BusinessPlansGrid
           plans={businessPlans}
+          invoiceRequestsAvailable={planRecords !== null}
           requesterDefaults={{
             fullName: user?.name ?? null,
             email: user?.email ?? null,

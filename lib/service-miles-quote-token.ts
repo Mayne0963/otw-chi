@@ -1,3 +1,4 @@
+import { bookingAddress, roadSchema } from './booking-route';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { ServiceType } from '@prisma/client';
@@ -30,17 +31,24 @@ const payloadV2Schema = payloadV1Schema
   })
   .strict();
 
-const payloadSchema = z.union([payloadV2Schema, payloadV1Schema]);
+const payloadV3Schema = payloadV2Schema
+  .extend({
+    v: z.literal(3),
+    quoteId: z.string().uuid(),
+    planId: z.string(),
+    planVersion: z.string().datetime(),
+    addresses: z.array(bookingAddress).min(2).max(22),
+    road: roadSchema,
+    benefit: z.enum(['FOOD_JOB_SITE', 'COMMUTE_RIDE', 'ROADSIDE_ASSIST']).nullable(),
+  })
+  .strict();
+const payloadSchema = z.union([payloadV3Schema, payloadV2Schema, payloadV1Schema]);
 
 export type ServiceMilesQuoteTokenPayload = z.infer<typeof payloadSchema>;
 
 function base64UrlEncode(input: Buffer | string): string {
   const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
-  return buf
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/g, '');
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
 function base64UrlDecodeToBuffer(input: string): Buffer {

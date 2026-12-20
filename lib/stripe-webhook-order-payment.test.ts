@@ -40,7 +40,8 @@ vi.mock('@/lib/services/zapier', () => ({
 describe('Stripe Webhook - Order Payment Completion', () => {
   const mockPrisma = {
     stripeWebhookEvent: {
-      create: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     user: {
       findUnique: vi.fn(),
@@ -51,7 +52,7 @@ describe('Stripe Webhook - Order Payment Completion', () => {
       update: vi.fn(),
     },
     paymentTransaction: {
-      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     membershipSubscription: {
       findFirst: vi.fn(),
@@ -90,10 +91,15 @@ describe('Stripe Webhook - Order Payment Completion', () => {
 
   it('marks order paid via metadata deliveryRequestId even when metadata user differs from request owner', async () => {
     const event = {
+      id: "evt_fixture",
       type: 'checkout.session.completed',
       data: {
         object: {
           id: 'cs_order_123',
+          status: 'complete',
+          mode: 'payment',
+          currency: 'usd',
+          payment_status: 'paid',
           amount_total: 4250,
           client_reference_id: null,
           customer_email: 'fallback@example.com',
@@ -117,6 +123,8 @@ describe('Stripe Webhook - Order Payment Completion', () => {
     mockPrisma.user.findUnique.mockResolvedValue({ id: 'admin_user_id' });
     mockPrisma.deliveryRequest.findUnique.mockResolvedValue({
       id: 'req_123',
+      deliveryFeeCents: 4750,
+      deliveryCheckoutSessionId: 'cs_order_123',
       userId: 'customer_user_id',
       serviceType: 'FOOD',
       pickupAddress: '110 W Berry St, Fort Wayne, IN',

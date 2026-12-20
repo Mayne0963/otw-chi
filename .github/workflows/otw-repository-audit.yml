@@ -1,0 +1,53 @@
+name: OTW repository audit
+on:
+  push:
+    branches: ['otw/customer-acquisition-build-001']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test_only
+          POSTGRES_DB: otw_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d otw_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SKIP_MIGRATIONS: 'true'
+      DATABASE_URL: 'postgresql://postgres:test_only@127.0.0.1:5432/otw_ci'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inventory tracked application routes and capability restrictions
+        run: |
+          git ls-files app lib components prisma .github/workflows | tee /tmp/otw-inventory.txt
+          git grep -n -E 'OTW_.*ACTIVE|FEATURE_FLAG|not currently available|not yet available|coming soon|TODO|FIXME|paymentIntents[.]create|checkout[.]sessions[.]create|sendTransactionalEmail|submitDeliveryRequest' -- app lib components > /tmp/otw-findings.txt || true
+          cat /tmp/otw-findings.txt
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: '.nvmrc'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm prisma:generate
+      - name: Full unit test suite
+        run: pnpm exec vitest run
+      - name: Full TypeScript check
+        if: success() || failure()
+        run: pnpm typecheck
+      - name: Verify clean migration replay and Prisma schema parity
+        if: success() || failure()
+        run: |
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate deploy
+          pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: PostgreSQL integration tests
+        run: pnpm exec vitest run --config vitest.integration.config.ts

@@ -8,27 +8,28 @@
   "scripts": {
     "dev": "next dev",
     "validate-env": "node scripts/validate-env.js",
-    "build": "pnpm validate-env && prisma generate && node scripts/migrate-deploy.js && next build",
-    "postinstall": "prisma generate",
+    "build": "pnpm validate-env && pnpm prisma:generate && next build",
+    "postinstall": "pnpm prisma:generate",
     "start": "next start",
     "lint": "eslint --ext .ts,.tsx .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "prisma:generate": "prisma generate",
+    "prisma:generate": "node scripts/prisma-generate.mjs",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:seed": "node prisma/seed.js"
+    "prisma:seed": "node prisma/seed.js",
+    "preinstall": "node scripts/check-package-manager.cjs",
+    "prisma:deploy": "prisma migrate deploy"
   },
   "engines": {
-    "node": "20.x || 22.x || 24.x"
+    "node": "22.x"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.997.0",
     "@aws-sdk/s3-request-presigner": "^3.997.0",
-    "@neondatabase/auth": "0.2.0-beta.1",
-    "@neondatabase/neon-js": "0.2.0-beta.1",
+    "@neondatabase/auth": "0.7.0-beta",
     "@neondatabase/serverless": "^1.0.2",
-    "@prisma/adapter-neon": "^7.4.1",
-    "@prisma/client": "^7.4.1",
+    "@prisma/adapter-neon": "7.10.1",
+    "@prisma/client": "^7.10.1",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-icons": "^1.3.2",
@@ -41,30 +42,50 @@
     "@stripe/stripe-js": "8.5.3",
     "@upstash/ratelimit": "2.0.7",
     "@upstash/redis": "1.35.8",
-    "@veryfi/veryfi-sdk": "^1.4.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "4.1.0",
     "dotenv": "^16.6.1",
     "lucide-react": "^0.556.0",
-    "maplibre-gl": "^5.18.0",
-    "next": "^16.1.6",
+    "maplibre-gl": "^5.24.2",
+    "next": "^16.5.2",
     "next-themes": "^0.4.6",
     "pmtiles": "^4.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^7.13.0",
-    "resend": "6.6.0",
     "stripe": "^20.3.1",
     "tailwind-merge": "^3.5.0",
     "tailwindcss-animate": "^1.0.7",
     "tesseract.js": "^7.0.0",
-    "zod": "4.1.13"
+    "zod": "4.6.6"
   },
   "pnpm": {
     "overrides": {
       "@hcaptcha/react-hcaptcha": "npm:empty-module@0.0.2",
-      "@hcaptcha/loader": "npm:empty-module@0.0.2"
+      "@hcaptcha/loader": "npm:empty-module@0.0.2",
+      "cross-spawn@7.0.6": "7.1.2",
+      "better-auth@1.7.6": "1.7.30",
+      "@better-auth/core@1.7.6": "1.7.30",
+      "@better-auth/oauth-provider@1.7.6": "1.7.30",
+      "@better-fetch/fetch@1.3.2": "1.3.3",
+      "better-call@1.4.0": "1.4.6",
+      "@better-auth/passkey@1.7.6": "1.7.30",
+      "@prisma/config>effect": "3.22.1",
+      "zod@4.5.4": "4.6.6",
+      "brace-expansion@1.1.12": "1.1.20",
+      "brace-expansion@2.0.2": "2.1.6",
+      "picomatch@2.3.1": "2.3.2",
+      "picomatch@4.0.3": "^4.0.7",
+      "minimatch@3.1.2": "3.1.4",
+      "minimatch@9.0.5": "9.0.7",
+      "flatted@3.3.3": "3.4.2",
+      "js-yaml@4.1.1": "4.3.2",
+      "lodash@4.17.21": "4.18.0",
+      "browserslist@4.28.1": "4.28.7",
+      "nanoid@5.1.6": "5.1.16",
+      "fast-xml-parser@5.3.6": "5.5.6",
+      "defu@6.1.4": "6.1.5",
+      "@daveyplate/better-auth-ui@3.4.0>better-call": "1.4.6"
     },
     "onlyBuiltDependencies": [
       "@prisma/engines",
@@ -77,6 +98,8 @@
     ]
   },
   "devDependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@types/geojson": "7946.0.16",
     "@types/node": "^22.19.11",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
@@ -85,12 +108,13 @@
     "eslint": "^9.39.2",
     "eslint-config-next": "^16.1.6",
     "eslint-config-prettier": "^9.1.2",
-    "postcss": "^8.5.6",
+    "postcss": "8.5.35",
     "prettier": "^3.8.1",
-    "prisma": "^7.4.1",
+    "prisma": "7.10.1",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
-    "vitest": "^2.1.9",
-    "ws": "^8.19.0"
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12",
+    "ws": "8.23.3"
   }
 }

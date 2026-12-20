@@ -1,3 +1,4 @@
+import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import { Card } from '@/components/ui/card';
@@ -39,13 +40,7 @@ export default async function MembershipManagePage({
   const sub = await getActiveSubscription(user.id);
   const stripeReady =
     Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-  const consumerPriceIds = {
-    basic: process.env.STRIPE_PRICE_BASIC,
-    plus: process.env.STRIPE_PRICE_PLUS,
-    pro: process.env.STRIPE_PRICE_PRO,
-    elite: process.env.STRIPE_PRICE_ELITE,
-    black: process.env.STRIPE_PRICE_BLACK,
-  } as const;
+  const consumerPriceIds = consumerPriceIdsFromEnv();
   const prisma = getPrisma();
   const customerProfile = await prisma.customerProfile.findUnique({
     where: { userId: user.id },
@@ -135,13 +130,6 @@ export default async function MembershipManagePage({
       })
     : [];
 
-  const consumerPlans = [
-    { name: 'OTW BASIC', code: 'basic' as const, label: '$99 / month' },
-    { name: 'OTW PLUS', code: 'plus' as const, label: '$169 / month' },
-    { name: 'OTW PRO', code: 'pro' as const, label: '$269 / month' },
-    { name: 'OTW ELITE', code: 'elite' as const, label: '$429 / month' },
-    { name: 'OTW BLACK', code: 'black' as const, label: '$699 / month' },
-  ];
   const businessPlans = [
     {
       id: planMap.get('OTW BUSINESS CORE')?.id ?? null,
@@ -368,7 +356,7 @@ export default async function MembershipManagePage({
               return (
                 <Card key={plan.code} className="p-5 sm:p-6">
                   <div className="text-xl font-bold">{plan.name}</div>
-                  <div className="text-sm opacity-70 mt-1">{plan.label}</div>
+                  <div className="text-sm opacity-70 mt-1">{plan.price}</div>
                   <div className="mt-6">
                     <PlanCheckoutButton
                       plan={plan.code}

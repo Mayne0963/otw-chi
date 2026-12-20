@@ -1,5 +1,5 @@
 
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { normalizeCouponCode } from "@/lib/coupons";
 
 type PromoCodeClient = Pick<PrismaClient, "promoCode" | "promoRedemption" | "$transaction">;
@@ -103,10 +103,14 @@ export async function redeemPromoCode(
   promoCodeId: string,
   userId: string,
   orderId: string | null,
-  prisma: PrismaClient
+  prisma: PrismaClient | Prisma.TransactionClient
 ) {
-  // Use a transaction to ensure atomicity
-  return prisma.$transaction(async (tx) => {
+  if ('$transaction' in prisma) {
+    return prisma.$transaction(tx => redeemInTransaction(tx));
+  }
+  return redeemInTransaction(prisma);
+
+  async function redeemInTransaction(tx: Prisma.TransactionClient) {
     // 1. Re-check validity (double check for race conditions)
     const promo = await tx.promoCode.findUnique({
       where: { id: promoCodeId },
@@ -152,5 +156,5 @@ export async function redeemPromoCode(
     });
 
     return redemption;
-  });
+  }
 }

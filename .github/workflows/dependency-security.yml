@@ -1,0 +1,43 @@
+name: Dependency security
+on:
+  push:
+    branches: [main, 'otw/**']
+  pull_request:
+  schedule:
+    - cron: '17 9 * * 1'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Audit all dependency paths
+        run: |
+          mkdir dependency-audits
+          pnpm audit --json > dependency-audits/full.json || true
+          pnpm audit --prod --json > dependency-audits/production.json || true
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          for (const scope of ['full', 'production']) {
+            const report = JSON.parse(readFileSync(`dependency-audits/${scope}.json`, 'utf8'));
+            const counts = report.metadata?.vulnerabilities;
+            if (report.error || !report.advisories || !Number.isInteger(counts?.high) || !Number.isInteger(counts?.critical)) {
+              console.error(`Incomplete ${scope} dependency audit`);
+              process.exitCode = 1;
+              continue;
+            }
+            console.log(scope, counts);
+            if (counts.high || counts.critical) process.exitCode = 1;
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audits
+          path: dependency-audits/

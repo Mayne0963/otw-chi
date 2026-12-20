@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MembershipStatus } from '@prisma/client';
+import { MembershipStatus, Prisma } from '@prisma/client';
 
 // Mock server-only
 vi.mock('server-only', () => { return {}; });
@@ -35,6 +35,7 @@ describe('Atomic Membership Activation', () => {
 
     mockPrisma = {
       membershipSubscription: { 
+        findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({ id: 'sub_123', status: 'ACTIVE' }), 
       },
       serviceMilesWallet: { 
@@ -53,7 +54,12 @@ describe('Atomic Membership Activation', () => {
     (getPrisma as any).mockReturnValue(mockPrisma);
   });
 
-  it('should atomically activate membership and grant miles', async () => {
+  it.each([false, true])('atomically grants miles with injected database conflict %s', async (conflict) => {
+    if (conflict) {
+      mockPrisma.$transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+        'Synthetic serialization conflict', { code: 'P2034', clientVersion: 'test' },
+      ));
+    }
     // Setup Data
     const params = {
       userId: 'user_123',
@@ -83,7 +89,8 @@ describe('Atomic Membership Activation', () => {
     expect(result.milesAdded).toBe(600);
 
     // Verify Transaction Usage
-    expect(mockPrisma.$transaction).toHaveBeenCalled();
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(conflict ? 2 : 1);
+    expect(mockPrisma.serviceMilesWallet.update).toHaveBeenCalledTimes(1);
 
     // Verify Membership Upsert
     expect(mockPrisma.membershipSubscription.upsert).toHaveBeenCalledWith(
@@ -136,12 +143,12 @@ describe('Atomic Membership Activation', () => {
 
     mockPrisma.serviceMilesWallet.findUnique.mockResolvedValue({ id: 'wallet_123', balanceMiles: 600 });
     // Mock Ledger check finding existing record
-    mockPrisma.serviceMilesLedger.findUnique.mockResolvedValue({ id: 'ledger_123' });
+    mockPrisma.serviceMilesLedger.findUnique.mockResolvedValue({ id: 'ledger_123', walletId: 'wallet_123' });
 
     const result = await activateMembershipAtomically(params);
 
     expect(result.status).toBe('ALREADY_PROCESSED');
-    // Upsert still happens (idempotent), but miles are skipped
+    expect(mockPrisma.membershipSubscription.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: {} }));
     expect(mockPrisma.membershipSubscription.upsert).toHaveBeenCalled();
     expect(mockPrisma.serviceMilesLedger.create).not.toHaveBeenCalled();
   });

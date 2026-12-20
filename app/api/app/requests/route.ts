@@ -1,5 +1,6 @@
 export const runtime = 'nodejs';
 
+import { deliveryOperationsActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { CreateRequestSchema } from '@/lib/validation/request';
 import { getPrisma } from '@/lib/db';
@@ -15,6 +16,12 @@ export async function POST(req: Request) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!deliveryOperationsActive()) {
+      return NextResponse.json(
+        { success: false, error: 'Operational booking unavailable. Use the service request form.' },
+        { status: 503 },
+      );
     }
     const prisma = getPrisma();
     const created = await prisma.deliveryRequest.create({

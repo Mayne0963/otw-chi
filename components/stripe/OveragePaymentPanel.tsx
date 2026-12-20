@@ -127,7 +127,7 @@ export default function OveragePaymentPanel({
       onSuccess={() => {
         toast({
           title: 'Payment successful',
-          description: 'Your request is now ready for dispatch.',
+          description: 'Your overage payment was received.',
         });
         router.push(`/request/${deliveryRequestId}`);
       }}

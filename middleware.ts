@@ -74,7 +74,6 @@ const isPublicRoute = (pathname: string) => {
   if (matchesPath(pathname, '/auth')) return true;
   if (matchesPath(pathname, '/api/webhooks')) return true;
   if (matchesPath(pathname, '/api/auth')) return true;
-  if (matchesPath(pathname, '/api/debug')) return true;
   // Driver endpoints enforce auth in their route handlers. Bypass edge auth
   // middleware here to avoid false 401s on authenticated POST polling calls.
   if (pathname === '/api/driver/location') return true;

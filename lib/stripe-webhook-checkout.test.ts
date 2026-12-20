@@ -36,18 +36,20 @@ vi.mock('@/lib/stripe', () => ({
 describe('Stripe Webhook - Checkout Session Completed', () => {
   const mockPrisma = {
     stripeWebhookEvent: {
-      create: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     user: {
       findUnique: vi.fn(),
     },
     paymentTransaction: {
-      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     membershipPlan: {
       findFirst: vi.fn(),
     },
     membershipSubscription: {
+      findUnique: vi.fn().mockResolvedValue(null),
       upsert: vi.fn(),
     },
     deliveryRequest: {
@@ -80,6 +82,7 @@ describe('Stripe Webhook - Checkout Session Completed', () => {
 
   it('should create membership record in Neon when checkout session completes', async () => {
     const event = {
+      id: "evt_fixture",
       type: 'checkout.session.completed',
       data: {
         object: {
@@ -103,6 +106,8 @@ describe('Stripe Webhook - Checkout Session Completed', () => {
     // Mock Subscription Retrieve
     mockStripeClient.subscriptions.retrieve.mockResolvedValue({
       id: 'sub_123',
+      status: 'active',
+      customer: 'cus_123',
       current_period_end: 1735689600, // Jan 1 2025
       items: { data: [{ price: { id: 'price_plus' } }] }
     });

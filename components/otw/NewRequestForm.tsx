@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useRef, useState, useTransition } from "react"
 import { createRequestAction } from "@/app/actions/request"
 import OtwButton from "@/components/ui/otw/OtwButton"
 import { Textarea } from "@/components/ui/textarea"
@@ -17,6 +17,7 @@ type Estimate = {
 }
 
 export function NewRequestForm() {
+  const bookingId = useRef<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [step, setStep] = useState<"form" | "estimate">("form")
   const [isPending, startTransition] = useTransition()
@@ -132,6 +133,8 @@ export function NewRequestForm() {
 
     startTransition(async () => {
       try {
+        bookingId.current ??= crypto.randomUUID()
+        formData.set("bookingId", bookingId.current)
         formData.set("pickup", pickupAddress.formattedAddress)
         formData.set("dropoff", dropoffAddress.formattedAddress)
         formData.set("pickupLat", String(pickupAddress.latitude))
@@ -152,7 +155,7 @@ export function NewRequestForm() {
         await createRequestAction(formData)
         toast({
           title: "Request created",
-          description: "We've received your request and will assign a driver shortly.",
+          description: "Your request was received. Check its status for payment and scheduling details.",
         })
       } catch (_error) {
         toast({

@@ -2,6 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
+import { prismaTransactionErrorCode } from '@/lib/prisma-transaction-error';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import {
@@ -36,6 +37,7 @@ export async function POST(
         receiptImageData: true,
         quoteBreakdown: true,
         discountCents: true,
+        orderConfirmation: { select: { id: true, disputeStatus: true, updatedAt: true } },
         receiptVerifications: {
           where: { status: { in: ['APPROVED', 'FLAGGED'] } },
           orderBy: { createdAt: 'desc' },
@@ -47,6 +49,11 @@ export async function POST(
 
     if (!deliveryRequest || deliveryRequest.userId !== user.id) {
       return NextResponse.json({ error: 'Delivery request not found' }, { status: 404 });
+    }
+
+    const existing = deliveryRequest.orderConfirmation;
+    if (existing?.disputeStatus === 'RESOLVED_APPROVED' || existing?.disputeStatus === 'RESOLVED_DENIED') {
+      return NextResponse.json({ error: 'This dispute has already been resolved.' }, { status: 409 });
     }
 
     const body = await request.json().catch(() => null);
@@ -78,27 +85,26 @@ export async function POST(
 
     const latestVerificationId = deliveryRequest.receiptVerifications[0]?.id ?? null;
 
-    const confirmation = await prisma.orderConfirmation.upsert({
-      where: { deliveryRequestId: deliveryRequest.id },
-      create: {
-        deliveryRequestId: deliveryRequest.id,
-        userId: user.id,
-        itemsSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-        totalSnapshot,
-        customerConfirmed: true,
-        confirmedAt: new Date(),
-        ...(latestVerificationId ? { receiptVerificationId: latestVerificationId } : {}),
-      },
-      update: {
-        userId: user.id,
-        itemsSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-        totalSnapshot,
-        customerConfirmed: true,
-        confirmedAt: new Date(),
-        ...(latestVerificationId ? { receiptVerificationId: latestVerificationId } : {}),
-      },
-      select: { id: true },
-    });
+    const evidence = {
+      itemsSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+      totalSnapshot,
+      ...(latestVerificationId ? { receiptVerificationId: latestVerificationId } : {}),
+    };
+    const confirmed = { customerConfirmed: true, confirmedAt: new Date() };
+    const confirmation = existing
+      ? await prisma.orderConfirmation.update({
+        where: { id: existing.id, updatedAt: existing.updatedAt, disputeStatus: existing.disputeStatus },
+        data: {
+          ...confirmed,
+          ...(existing.disputeStatus === 'NONE' ? evidence : {}),
+          updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
+        },
+        select: { id: true },
+      })
+      : await prisma.orderConfirmation.create({
+        data: { ...evidence, ...confirmed, deliveryRequestId: deliveryRequest.id, userId: user.id },
+        select: { id: true },
+      });
 
     // After successful confirmation, evaluate and apply lock if needed
     const lockEvaluation = await evaluateDeliveryRequestLock(deliveryRequest.id);
@@ -111,6 +117,10 @@ export async function POST(
       confirmationId: confirmation.id,
     });
   } catch (error) {
+    const code = prismaTransactionErrorCode(error);
+    if (code === 'P2025' || code === 'P2002') {
+      return NextResponse.json({ error: 'The confirmation changed. Refresh and try again.' }, { status: 409 });
+    }
     const message = error instanceof Error ? error.message : 'Failed to confirm items';
     console.error('[confirm-items] error', { deliveryRequestId: id, message, error });
     return NextResponse.json({ error: message }, { status: 500 });

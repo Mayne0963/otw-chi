@@ -9,10 +9,13 @@ import { useToast } from '@/components/ui/use-toast';
 type PayWithServiceMilesButtonProps = {
   deliveryRequestId: string;
   requiredMiles: number;
+  scope: 'DELIVERY_FEE' | 'OVERAGE';
 };
 
 export default function PayWithServiceMilesButton({
   deliveryRequestId,
+  requiredMiles,
+  scope,
 }: PayWithServiceMilesButtonProps) {
   const router = useRouter();
   const { toast } = useToast();
@@ -25,6 +28,7 @@ export default function PayWithServiceMilesButton({
     try {
       const response = await fetch(`/api/requests/${deliveryRequestId}/pay-with-miles`, {
         method: 'POST',
+        body: JSON.stringify({ scope, requiredMiles }),
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
@@ -95,7 +99,7 @@ export default function PayWithServiceMilesButton({
           Processing...
         </>
       ) : (
-        'Use service miles'
+        `Use ${requiredMiles} service miles`
       )}
     </Button>
   );

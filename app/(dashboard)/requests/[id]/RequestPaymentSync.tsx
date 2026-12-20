@@ -14,6 +14,7 @@ type RequestPaymentSyncProps = {
 type DeliveryVerifyPayload = {
   paid?: boolean;
   synced?: boolean;
+  requestId?: string;
   error?: string;
 };
 
@@ -35,7 +36,7 @@ export default function RequestPaymentSync({
       router.replace(`/requests/${requestId}`);
       toast({
         title: 'Payment confirmed',
-        description: 'Your request is ready for dispatch.',
+        description: 'Your delivery fee is settled.',
       });
       return;
     }
@@ -50,7 +51,7 @@ export default function RequestPaymentSync({
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ sessionId }),
+          body: JSON.stringify({ sessionId, requestId }),
         });
 
         if (!res.ok) {
@@ -58,13 +59,13 @@ export default function RequestPaymentSync({
         }
 
         const payload = (await res.json()) as DeliveryVerifyPayload;
-        if (payload.paid && payload.synced) {
+        if (payload.paid && payload.synced && payload.requestId === requestId) {
           setSynced(true);
           router.refresh();
           router.replace(`/requests/${requestId}`);
           toast({
             title: 'Payment confirmed',
-            description: 'Your request is ready for dispatch.',
+            description: 'Your delivery fee is settled.',
           });
           return true;
         }

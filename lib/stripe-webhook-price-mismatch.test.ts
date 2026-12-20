@@ -36,9 +36,11 @@ vi.mock('@/lib/stripe', () => ({
 describe('Stripe Webhook - Price Mismatch Recovery', () => {
   const mockPrisma = {
     stripeWebhookEvent: {
-      create: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     membershipSubscription: {
+      findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn(),
       upsert: vi.fn(),
     },
@@ -49,7 +51,7 @@ describe('Stripe Webhook - Price Mismatch Recovery', () => {
       findUnique: vi.fn(),
     },
     paymentTransaction: {
-      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     serviceMilesWallet: {
       findUnique: vi.fn(),
@@ -78,10 +80,13 @@ describe('Stripe Webhook - Price Mismatch Recovery', () => {
 
   it('should refresh membership when invoice price does not match DB price', async () => {
     const event = {
+      id: "evt_fixture",
       type: 'invoice.payment_succeeded',
       data: {
         object: {
           id: 'in_123',
+          status: 'paid',
+          currency: 'usd',
           subscription: 'sub_123',
           customer: 'cus_123',
           lines: {

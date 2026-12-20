@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { acknowledgementStatusLabel, getBookingAcknowledgementAlerts } from '@/lib/admin-booking-acknowledgements';
 import OtwPageShell from "@/components/ui/otw/OtwPageShell";
 import OtwSectionHeader from "@/components/ui/otw/OtwSectionHeader";
 import OtwCard from "@/components/ui/otw/OtwCard";
@@ -31,7 +33,7 @@ export default async function AdminOtwOsPage() {
   since.setDate(since.getDate() - 30);
   const startOfWeek = startOfCurrentWeek(now);
 
-  const [requests, profiles, ordersPlacedThisWeek] = await Promise.all([
+  const [requests, profiles, ordersPlacedThisWeek, acknowledgementAlerts] = await Promise.all([
     prisma.deliveryRequest.findMany({
       where: { status: DeliveryRequestStatus.DELIVERED, completedAt: { gte: since } },
       select: {
@@ -79,6 +81,7 @@ export default async function AdminOtwOsPage() {
         status: { not: DeliveryRequestStatus.DRAFT },
       },
     }),
+    getBookingAcknowledgementAlerts(now),
   ]);
 
   const driverProfileByUserId = new Map(profiles.map((p) => [p.userId, p]));
@@ -88,7 +91,7 @@ export default async function AdminOtwOsPage() {
   let totalCompCents = 0;
   let ordersCompletedThisWeek = 0;
   let weeklyTipsCents = 0;
-  let weeklyRevenueCents = 0;
+  let weeklyServiceChargeCents = 0;
   let weeklyCompCents = 0;
   const requestCompCentsById = new Map<string, number>();
   const activeMinutesByUserId = new Map<string, number>();
@@ -98,7 +101,7 @@ export default async function AdminOtwOsPage() {
       return sum + Math.max(0, Math.trunc(log.activeMinutes));
     }, 0);
 
-    const revenueCents = Math.max(
+    const serviceChargeCents = Math.max(
       0,
       safeCents(request.deliveryFeeCents) + safeCents(request.overageCents) - safeCents(request.discountCents)
     );
@@ -146,12 +149,12 @@ export default async function AdminOtwOsPage() {
     if (request.completedAt && request.completedAt >= startOfWeek) {
       ordersCompletedThisWeek += 1;
       weeklyTipsCents += safeCents(request.tipCents);
-      weeklyRevenueCents += revenueCents;
+      weeklyServiceChargeCents += serviceChargeCents;
       weeklyCompCents += compCents;
     }
   }
 
-  const weeklyProfitCents = weeklyRevenueCents - weeklyCompCents;
+  const weeklyChargesAfterDriverPayCents = weeklyServiceChargeCents - weeklyCompCents;
   const weeklyCompletionRate =
     ordersPlacedThisWeek > 0 ? ordersCompletedThisWeek / ordersPlacedThisWeek : 0;
 
@@ -238,6 +241,31 @@ export default async function AdminOtwOsPage() {
         subtitle="Economy metrics for the last 30 days with a live weekly snapshot."
       />
 
+      <OtwCard className="mt-4 p-5">
+        <h2 className="text-lg font-semibold">Booking acknowledgments</h2>
+        {!acknowledgementAlerts.available ? (
+          <p className="mt-2 text-sm text-white/70">Acknowledgment status is temporarily unavailable.</p>
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-white/70">
+              {acknowledgementAlerts.reviewCount} need review · {acknowledgementAlerts.dueCount} ready for a delivery attempt
+            </p>
+            {acknowledgementAlerts.jobs.length > 0 && (
+              <ul className="mt-3 divide-y divide-white/10 text-sm">
+                {acknowledgementAlerts.jobs.map((job) => (
+                  <li key={job.requestId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <Link className="underline" href={`/admin/requests/${encodeURIComponent(job.requestId)}`}>
+                      Request {job.requestId}
+                    </Link>
+                    <span>{acknowledgementStatusLabel(job.status)} · {job.attempts} attempts</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </OtwCard>
+
       <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <OtwCard className="p-5 sm:p-6">
           <div className="text-sm font-medium">Orders Placed (This Week)</div>
@@ -252,16 +280,16 @@ export default async function AdminOtwOsPage() {
           </div>
         </OtwCard>
         <OtwCard className="p-5 sm:p-6">
-          <div className="text-sm font-medium">Profit (This Week)</div>
-          <div className={`mt-2 text-2xl font-semibold ${weeklyProfitCents >= 0 ? "text-green-400" : "text-red-400"}`}>
-            {formatUsd(weeklyProfitCents)}
+          <div className="text-sm font-medium">Fees After Estimated Driver Pay</div>
+          <div className={`mt-2 text-2xl font-semibold ${weeklyChargesAfterDriverPayCents >= 0 ? "text-green-400" : "text-red-400"}`}>
+            {formatUsd(weeklyChargesAfterDriverPayCents)}
           </div>
-          <div className="mt-1 text-xs text-white/60">Revenue minus driver cost (tips excluded)</div>
+          <div className="mt-1 text-xs text-white/60">This week’s completed delivery charges less estimated driver pay, excluding tips.</div>
         </OtwCard>
         <OtwCard className="p-5 sm:p-6">
-          <div className="text-sm font-medium">Revenue (This Week)</div>
-          <div className="mt-2 text-2xl font-semibold">{formatUsd(weeklyRevenueCents)}</div>
-          <div className="mt-1 text-xs text-white/60">Delivery fees + overages - discounts</div>
+          <div className="text-sm font-medium">Completed Delivery Charges</div>
+          <div className="mt-2 text-2xl font-semibold">{formatUsd(weeklyServiceChargeCents)}</div>
+          <div className="mt-1 text-xs text-white/60">This week’s recorded delivery fees and overages, less discounts.</div>
         </OtwCard>
       </div>
 
@@ -272,9 +300,9 @@ export default async function AdminOtwOsPage() {
           <div className="mt-1 text-xs text-white/60">Delivered requests only</div>
         </OtwCard>
         <OtwCard className="p-5 sm:p-6">
-          <div className="text-sm font-medium">Driver Cost</div>
+          <div className="text-sm font-medium">Estimated Driver Pay</div>
           <div className="mt-2 text-2xl font-semibold">{formatUsd(totalCompCents)}</div>
-          <div className="mt-1 text-xs text-white/60">Excludes tips</div>
+          <div className="mt-1 text-xs text-white/60">Uses current driver rates and excludes tips.</div>
         </OtwCard>
         <OtwCard className="p-5 sm:p-6">
           <div className="text-sm font-medium">Efficiency Index</div>
@@ -282,7 +310,7 @@ export default async function AdminOtwOsPage() {
           <div className="mt-1 text-xs text-white/60">Delivered requests only</div>
         </OtwCard>
         <OtwCard className="p-5 sm:p-6">
-          <div className="text-sm font-medium">Cost / Driver Hour</div>
+          <div className="text-sm font-medium">Estimated Pay / Driver Hour</div>
           <div className="mt-2 text-2xl font-semibold">{formatUsd(paidPerHourCents)}</div>
           <div className="mt-1 text-xs text-white/60">{totalActiveHours.toFixed(1)} active hrs</div>
         </OtwCard>
@@ -292,7 +320,7 @@ export default async function AdminOtwOsPage() {
         <OtwCard className="p-5 sm:p-6">
           <div className="text-sm font-medium">Tips</div>
           <div className="mt-2 flex items-center justify-between text-sm">
-            <span className="text-white/70">Collected</span>
+            <span className="text-white/70">Recorded on deliveries</span>
             <span className="font-semibold">{formatUsd(totalTipsCents)}</span>
           </div>
           <div className="mt-2 flex items-center justify-between text-sm">

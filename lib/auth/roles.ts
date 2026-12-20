@@ -1,64 +1,11 @@
-import { getPrisma } from '@/lib/db';
-import { Role } from '@prisma/client';
-import { extractNeonAuthEmail, extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
+import { getNeonSession } from '@/lib/auth/server';
+import { resolveSessionUser } from '@/lib/auth/session-user';
 
 export async function getCurrentUser() {
   try {
-    const sessionData = await getNeonSession();
-    if (!sessionData) return null;
-
-    const session = sessionData as { user?: { name?: string } };
-    const userId = extractNeonAuthUserId(sessionData);
-    const email = extractNeonAuthEmail(sessionData);
-    
-    if (!userId) return null;
-    
-    const prisma = getPrisma();
-    // We are using the 'neonAuthId' column to store the Neon Auth ID
-    let user = await prisma.user.findUnique({ where: { neonAuthId: userId } });
-    
-    if (!user) {
-      try {
-        // Sync user from Neon Auth Session
-        const neonUser = session?.user || {};
-        const name = neonUser.name || email?.split('@')[0] || 'User';
-        const role: Role = 'CUSTOMER'; // Default role
-
-        if (email) {
-            // Check if user exists by email to handle migration or re-login
-            const existingUser = await prisma.user.findFirst({
-              where: { email: { equals: email, mode: 'insensitive' } },
-            });
-
-            if (existingUser) {
-              // Update the existing user with the new Neon Auth ID
-              user = await prisma.user.update({
-                where: { id: existingUser.id },
-                data: { neonAuthId: userId, email },
-              });
-            } else {
-              // Try to create user
-              user = await prisma.user.create({
-                data: { 
-                    neonAuthId: userId, 
-                    email, 
-                    name, 
-                    role 
-                },
-              });
-              
-              // Create profile async
-              prisma.customerProfile.create({ data: { userId: user.id } }).catch(console.error);
-            }
-        }
-      } catch (syncError) {
-        console.error("Failed to sync user in getCurrentUser:", syncError);
-      }
-    }
-    
-    return user;
-  } catch (error) {
-    console.error("Error in getCurrentUser:", error);
+    return await resolveSessionUser(await getNeonSession());
+  } catch {
+    console.error('Could not resolve the signed-in account');
     return null;
   }
 }

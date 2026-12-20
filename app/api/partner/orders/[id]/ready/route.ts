@@ -22,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     where: { id },
     data: {
       // Marking ready-for-pickup makes the request eligible for dispatch now.
-      dispatchAt: new Date(),
+      ...(request.isScheduled ? {} : { dispatchAt: new Date() }),
       notes: request.notes ? `${request.notes}\n${readyNote}` : readyNote,
     },
   });

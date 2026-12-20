@@ -79,9 +79,14 @@ export async function getNeonSession() {
   try {
     const session = await auth.getSession();
     if (!session?.data) return null;
+    const raw = session.data as { session?: { expiresAt?: Date | string } };
+    if (raw.session?.expiresAt !== undefined) {
+      const expiresAt = new Date(raw.session.expiresAt).getTime();
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+    }
     return normalizeSessionData(session.data);
-  } catch (error) {
-    console.error('Neon Auth Error:', error);
+  } catch {
+    console.error('Could not read the Neon Auth session');
     return null;
   }
 }

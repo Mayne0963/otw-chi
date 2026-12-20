@@ -71,26 +71,6 @@ export function buildDeliveryRequestAcknowledgementPreview(input: {
   };
 }
 
-export async function sendDeliveryRequestAcknowledgementEmail(input: {
-  toEmail: string;
-  customerName?: string | null;
-  requestId: string;
-  serviceType: string;
-  pickupAddress: string;
-  dropoffAddress: string;
-  scheduledFor?: string | Date | null;
-  notes?: string | null;
-}) {
-  const preview = buildDeliveryRequestAcknowledgementPreview(input);
-  await sendTransactionalEmail({
-    toEmail: input.toEmail,
-    toName: input.customerName,
-    subject: preview.subject,
-    html: preview.html,
-    text: preview.text,
-  });
-}
-
 export function buildAutomationAcknowledgementPreview(payload: AutomationIntakePayload) {
   const subject = 'OTW Request Received';
   const intro = `We received your OTW request${payload.customerName ? `, ${payload.customerName}` : ''}. We'll review the details and get back to you before confirming next steps on our end.`;

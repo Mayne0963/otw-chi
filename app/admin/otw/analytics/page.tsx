@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { buildRecurringProposal, buildBookingAcknowledgment } from '@/lib/otw-sales-messages';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwStatPill from '@/components/ui/otw/OtwStatPill';
 
 type SummaryResponse = {
+  command?: {windowDays:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;dueFollowUps:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean;stage:string;followUpAt:string|null;salesNote:string}>};
   totals: {
     leads: number;
     events: number;
@@ -61,6 +63,39 @@ type SummaryResponse = {
   };
 };
 
+const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
+
+function ProposalDraft({prospect:p}:{prospect:{id:string;name:string|null;businessName:string|null;forecastCents:number;requiresQuoteReview:boolean;recommendation:string}}){
+ const [kind,setKind]=useState('proposal');
+ const [status,setStatus]=useState('');
+ const draft=kind==='proposal'?buildRecurringProposal({name:p.name||p.businessName||'',forecastCents:p.forecastCents,requiresQuoteReview:p.requiresQuoteReview,recommendation:p.recommendation}):buildBookingAcknowledgment(p.id);
+ return <details className="mt-3 border border-white/10 rounded p-3"><summary>Customer communication draft</summary>
+ <select className="bg-black border rounded p-2 mt-2" value={kind} onChange={e=>{setKind(e.target.value);setStatus('');}}><option value="proposal">Service proposal</option><option value="ack">Booking acknowledgment</option></select>
+ <p className="mt-2 font-semibold">{draft.subject}</p><pre className="whitespace-pre-wrap text-sm">{draft.text}</pre>
+ <button type="button" className="border rounded p-2" onClick={async()=>{try{await navigator.clipboard.writeText(draft.subject+'\n\n'+draft.text);setStatus('Copied for review.');}catch{setStatus('Copy unavailable; select the draft text.');}}}>Copy draft</button><p role="status">{status}</p>
+ <p className="text-xs text-white/60">Review before sending. No automatic email is sent.</p></details>;
+}
+function SalesEditor({lead}:{lead:{id:string;stage:string;followUpAt:string|null;salesNote:string}}){
+ const [stage,setStage]=useState(lead.stage);
+ const [date,setDate]=useState(lead.followUpAt?new Date(Date.parse(lead.followUpAt)-new Date(lead.followUpAt).getTimezoneOffset()*60000).toISOString().slice(0,16):'');
+ const [note,setNote]=useState(lead.salesNote);
+ const [status,setStatus]=useState('');
+ const [busy,setBusy]=useState(false);
+ async function save(){
+  setBusy(true);setStatus('');
+  try{
+   const res=await fetch('/api/admin/otw/leads/'+encodeURIComponent(lead.id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({stage,followUpAt:date?new Date(date).toISOString():null,salesNote:note})});
+   if(!res.ok)throw new Error('Unable to save');
+   setStatus('Saved. Refresh to update pipeline totals.');
+  }catch{setStatus('Unable to save. Retry.');}finally{setBusy(false);}
+ }
+ return <div className="mt-3 grid gap-2">
+ <label>Sales stage<select className="block w-full bg-black border border-white/20 rounded p-2" value={stage} onChange={e=>setStage(e.target.value)}>{['NEW','CONTACTED','CONSULTATION','PROPOSAL','WON','LOST'].map(s=><option key={s}>{s}</option>)}</select></label>
+ <label>Follow-up (local time)<input className="block w-full bg-black border border-white/20 rounded p-2" type="datetime-local" value={date} onChange={e=>setDate(e.target.value)}/></label>
+ <label>Sales notes<textarea className="block w-full bg-black border border-white/20 rounded p-2" maxLength={2000} value={note} onChange={e=>setNote(e.target.value)}/></label>
+ <button type="button" disabled={busy} onClick={save} className="rounded border border-otwGold p-2">{busy?'Saving…':'Save sales update'}</button>
+ <p role="status">{status}</p></div>;
+}
 function safeNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
@@ -144,7 +179,7 @@ export default function AdminOtwAnalyticsPage() {
 
   return (
     <OtwPageShell>
-      <OtwSectionHeader title="OTW Analytics" subtitle="Leads + on-site intent events (Phase 1)." />
+      <OtwSectionHeader title="OTW Command™" subtitle="Executive revenue pipeline and customer acquisition analytics." />
 
       {loading ? (
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -169,6 +204,27 @@ export default function AdminOtwAnalyticsPage() {
 
       {summary && !loading && !error ? (
         <div className="mt-4 space-y-6">
+          {summary.command && <OtwCard className="p-5 sm:p-6">
+            <h2 className="text-lg font-semibold">Recurring revenue pipeline</h2>
+            <p className="text-xs text-white/60">Last 30 days of booking leads. Forecasts, not contracted or collected revenue. Highest forecast per customer email; {summary.command.truncated?'limited to latest 1,000 bookings.':'up to 1,000 bookings.'}</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <OtwStatPill label="Unique prospects" value={String(summary.command.uniqueProspects)} tone="neutral"/>
+              <OtwStatPill label="Due follow-ups" value={String(summary.command.dueFollowUps)} tone="gold"/>
+              <OtwStatPill label="High priority" value={String(summary.command.highPriority)} tone="gold"/>
+              <OtwStatPill label="Potential monthly revenue" value={money(summary.command.forecastCents)} tone="gold"/>
+              <OtwStatPill label="Potential monthly profit" value={money(summary.command.forecastProfitCents)} tone="neutral"/>
+            </div>
+            <div className="mt-4 space-y-3">
+              {summary.command.prospects.length===0 && <p>No qualified booking leads yet.</p>}
+              {summary.command.prospects.map(p=><div key={p.id} className="rounded border border-white/10 p-3">
+                <div className="font-semibold">{p.businessName || p.name || 'Customer'} · {p.priority} ({p.score}/100)</div>
+                <div className="text-sm">{p.email || 'No email'} · {p.recommendation.replaceAll('_',' ').toLowerCase()}</div>
+                <div className="text-sm">{money(p.forecastCents)}/month potential · {p.requiresQuoteReview?'Quote review required':'Road route calculated'}</div>
+                <SalesEditor lead={p}/>
+                <ProposalDraft prospect={p}/>
+              </div>)}
+            </div>
+          </OtwCard>}
           <div className="grid gap-4 md:grid-cols-3">
             <OtwCard className="p-5 sm:p-6">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-white/55">Totals</div>

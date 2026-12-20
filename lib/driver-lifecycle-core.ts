@@ -1,7 +1,7 @@
-import { DeliveryRequestStatus, DriverEarningStatus, Role } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
+import { DeliveryRequestStatus, DriverEarningStatus, Prisma, Role } from '@prisma/client';
 import { calculateDriverPayCents } from './driver-pay';
-import { DRIVER_ACTIVE_REQUEST_STATUSES } from './driver-assignment';
+import { assertDriverAssignmentEligible, lockDriverProfile } from './driver-assignment';
 import {
   DISPATCH_PAYMENT_REQUIRED_ERROR,
   isDispatchBlockedByPayment,
@@ -13,7 +13,7 @@ import {
 } from './request-chat';
 
 type PrismaLikeClient = {
-  $transaction: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>;
+  $transaction: <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, options?: { isolationLevel: Prisma.TransactionIsolationLevel }) => Promise<T>;
 };
 
 export async function acceptDeliveryRequest(requestId: string, driverId: string, client: PrismaLikeClient) {
@@ -23,7 +23,9 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
       select: {
         id: true,
         status: true,
-        quoteBreakdown: true,
+        assignedDriverId: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         userId: true,
         paymentRequired: true,
         deliveryFeePaid: true,
@@ -41,9 +43,10 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
 
     if (!request) throw new Error('Request not found');
     if (!driverProfile) throw new Error('Driver not found');
-    if (request.status !== DeliveryRequestStatus.REQUESTED) {
+    if (request.status !== DeliveryRequestStatus.REQUESTED || request.assignedDriverId) {
       throw new Error('Request is not available for acceptance');
     }
+    if (!deliveryDispatchActive(request)) throw new Error(DELIVERY_DISPATCH_INACTIVE);
     if (isDispatchBlockedByPayment(request)) {
       throw new Error(DISPATCH_PAYMENT_REQUIRED_ERROR);
     }
@@ -60,38 +63,11 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
     if (request.userId === driverProfile.userId) {
       throw new Error('Drivers cannot accept their own requests');
     }
-    const existingActiveRequest = await tx.deliveryRequest.findFirst({
-      where: {
-        assignedDriverId: driverId,
-        status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
-        id: { not: requestId },
-      },
-      select: { id: true },
-    });
-    if (existingActiveRequest) {
-      throw new Error('Driver already has an active request');
-    }
+    const fleetVehicleId = await assertDriverAssignmentEligible(tx, driverId, requestId);
 
     const now = new Date();
-    const breakdown = request.quoteBreakdown as unknown as {
-      dispatchPreferences?: {
-        preferredDriverId?: string | null;
-        lockToPreferred?: boolean;
-        lockExpiresAtIso?: string | null;
-      };
-    } | null;
-    const preferredDriverId = breakdown?.dispatchPreferences?.preferredDriverId ?? null;
-    const lockToPreferred = Boolean(breakdown?.dispatchPreferences?.lockToPreferred);
-    const lockExpiresAtIso = breakdown?.dispatchPreferences?.lockExpiresAtIso ?? null;
-    if (lockToPreferred && preferredDriverId && lockExpiresAtIso) {
-      const expires = new Date(lockExpiresAtIso);
-      if (!Number.isNaN(expires.getTime()) && now.getTime() < expires.getTime() && driverId !== preferredDriverId) {
-        throw new Error('Request is reserved for a preferred driver');
-      }
-    }
-
-    const updatedRequest = await tx.deliveryRequest.update({
-      where: { id: requestId },
+    const assignment = await tx.deliveryRequest.updateMany({
+      where: { id: requestId, status: DeliveryRequestStatus.REQUESTED, assignedDriverId: null },
       data: {
         status: DeliveryRequestStatus.ASSIGNED,
         assignedDriverId: driverId,
@@ -100,6 +76,9 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
         chatClosedAt: null,
       },
     });
+
+    if (assignment.count !== 1) throw new Error('Request is not available for acceptance');
+    const updatedRequest = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
 
     await createSystemRequestMessage(tx, {
       deliveryRequestId: updatedRequest.id,
@@ -124,6 +103,7 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
 
     await tx.driverAssignment.create({
       data: {
+        fleetVehicleId,
         deliveryRequestId: requestId,
         driverId,
         assignedAt: now,
@@ -131,19 +111,28 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
     });
 
     return updatedRequest;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+}
+
+export class DeliveryLifecycleConflict extends Error {}
+
+async function lockDeliveryRequest(tx: Prisma.TransactionClient, requestId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "DeliveryRequest" WHERE "id" = ${requestId} FOR UPDATE`;
 }
 
 export async function markDriverArrived(requestId: string, driverId: string, client: PrismaLikeClient) {
   return await client.$transaction(async (tx) => {
+    await lockDeliveryRequest(tx, requestId);
     const request = await tx.deliveryRequest.findUnique({
       where: { id: requestId },
     });
 
-    if (!request) throw new Error('Request not found');
-    if (request.assignedDriverId !== driverId) throw new Error('Not assigned to this driver');
-    if (request.status !== DeliveryRequestStatus.ASSIGNED) throw new Error('Request is not in assigned state');
-    if (request.arrivedAt) throw new Error('Driver already marked arrived');
+    if (!request) throw new DeliveryLifecycleConflict('Request not found');
+    if (request.assignedDriverId !== driverId) throw new DeliveryLifecycleConflict('Not assigned to this driver');
+    if (request.status === DeliveryRequestStatus.PICKED_UP && request.arrivedAt) return request;
+    if (request.status !== DeliveryRequestStatus.ASSIGNED) throw new DeliveryLifecycleConflict('Request is not in assigned state');
+    if (!deliveryDispatchActive(request)) throw new DeliveryLifecycleConflict(DELIVERY_DISPATCH_INACTIVE);
+    if (request.arrivedAt) throw new DeliveryLifecycleConflict('Driver already marked arrived');
 
     const now = new Date();
 
@@ -171,19 +160,21 @@ export async function markDriverArrived(requestId: string, driverId: string, cli
     }
 
     return updatedRequest;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export async function markDriverDepartedPickup(requestId: string, driverId: string, client: PrismaLikeClient) {
   return await client.$transaction(async (tx) => {
+    await lockDeliveryRequest(tx, requestId);
     const request = await tx.deliveryRequest.findUnique({
       where: { id: requestId },
     });
 
-    if (!request) throw new Error('Request not found');
-    if (request.assignedDriverId !== driverId) throw new Error('Not assigned to this driver');
-    if (request.status !== DeliveryRequestStatus.PICKED_UP) throw new Error('Request is not in picked up state');
-    if (!request.arrivedAt) throw new Error('Driver arrival time not recorded');
+    if (!request) throw new DeliveryLifecycleConflict('Request not found');
+    if (request.assignedDriverId !== driverId) throw new DeliveryLifecycleConflict('Not assigned to this driver');
+    if (request.status === DeliveryRequestStatus.EN_ROUTE && request.actualWaitMinutes != null) return request;
+    if (request.status !== DeliveryRequestStatus.PICKED_UP) throw new DeliveryLifecycleConflict('Request is not in picked up state');
+    if (!request.arrivedAt) throw new DeliveryLifecycleConflict('Driver arrival time not recorded');
 
     const now = new Date();
     // Calculate wait time: difference between arrival and departure (now)
@@ -203,11 +194,14 @@ export async function markDriverDepartedPickup(requestId: string, driverId: stri
     });
 
     return updatedRequest;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export async function completeDeliveryRequest(requestId: string, driverId: string, client: PrismaLikeClient) {
   return await client.$transaction(async (tx) => {
+    // Assignment locks the driver before touching the order. Follow that order here too.
+    if (!(await lockDriverProfile(tx, driverId))) throw new DeliveryLifecycleConflict('Driver not found');
+    await lockDeliveryRequest(tx, requestId);
     const request = await tx.deliveryRequest.findUnique({
       where: { id: requestId },
       include: {
@@ -222,17 +216,21 @@ export async function completeDeliveryRequest(requestId: string, driverId: strin
       include: { user: true },
     });
 
-    if (!request) throw new Error('Request not found');
-    if (!driver) throw new Error('Driver not found');
-    if (request.assignedDriverId !== driverId) throw new Error('Not assigned to this driver');
-    if (!request.arrivedAt) throw new Error('Cannot complete before arriving');
-    if (request.completedAt) throw new Error('Already completed');
+    if (!request) throw new DeliveryLifecycleConflict('Request not found');
+    if (!driver) throw new DeliveryLifecycleConflict('Driver not found');
+    if (request.assignedDriverId !== driverId) throw new DeliveryLifecycleConflict('Not assigned to this driver');
+    if (request.status === DeliveryRequestStatus.DELIVERED && request.completedAt) {
+      const previous = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
+      return { request: previous, pay: null };
+    }
+    if (!request.arrivedAt) throw new DeliveryLifecycleConflict('Cannot complete before arriving');
+    if (request.completedAt) throw new DeliveryLifecycleConflict('Already completed');
     if (request.status !== DeliveryRequestStatus.PICKED_UP && request.status !== DeliveryRequestStatus.EN_ROUTE) {
-      throw new Error('Request is not in a completable state');
+      throw new DeliveryLifecycleConflict('Request is not in a completable state');
     }
 
     const openLog = request.timeLogs[0];
-    if (!openLog) throw new Error('No active time log found for pay calculation');
+    if (!openLog) throw new DeliveryLifecycleConflict('No active time log found for pay calculation');
 
     const now = new Date();
     const durationMs = now.getTime() - openLog.startTime.getTime();
@@ -251,7 +249,7 @@ export async function completeDeliveryRequest(requestId: string, driverId: strin
 
     const serviceMiles = request.serviceMilesFinal;
     if (typeof serviceMiles !== 'number' || !Number.isFinite(serviceMiles) || serviceMiles <= 0) {
-      throw new Error('Missing Service Miles for request payout calculation');
+      throw new DeliveryLifecycleConflict('Missing Service Miles for request payout calculation');
     }
 
     const membership = await tx.membershipSubscription.findUnique({
@@ -395,5 +393,5 @@ export async function completeDeliveryRequest(requestId: string, driverId: strin
         totalPayCents,
       },
     };
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

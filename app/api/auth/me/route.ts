@@ -1,17 +1,12 @@
-export const runtime = 'nodejs';
-
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/roles';
 
+export const runtime = 'nodejs';
+
 export async function GET() {
-  try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ user: null });
-    }
-    return NextResponse.json({ user });
-  } catch (error) {
-    console.error("Error fetching current user:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
-  }
+  const account = await getCurrentUser();
+  const user = account
+    ? { id: account.id, email: account.email, name: account.name, role: account.role }
+    : null;
+  return NextResponse.json({ user }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

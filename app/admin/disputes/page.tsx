@@ -2,6 +2,8 @@ import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwButton from '@/components/ui/otw/OtwButton';
+import { cardRefundSubmissionActive } from '@/lib/refunds/delivery-card-refund';
+import { prismaTransactionErrorCode } from '@/lib/prisma-transaction-error';
 import { getPrisma } from '@/lib/db';
 import { requireRole } from '@/lib/auth/roles';
 import DisputeResolutionTable from '@/components/admin/DisputeResolutionTable';
@@ -32,6 +34,8 @@ export default async function AdminDisputesPage({
       id: true,
       deliveryRequestId: true,
       createdAt: true,
+      updatedAt: true,
+      totalSnapshot: true,
       customerConfirmed: true,
       confirmedAt: true,
       disputeStatus: true,
@@ -49,6 +53,19 @@ export default async function AdminDisputesPage({
     },
   });
 
+  const approvedIds = disputes.filter((dispute) => dispute.disputeStatus === 'RESOLVED_APPROVED').map(({ id }) => id);
+  const submissions = approvedIds.length
+    ? await prisma.deliveryRefundSubmission.findMany({
+      where: { confirmationId: { in: approvedIds } },
+      select: { confirmationId: true, stripeRefundId: true },
+    }).catch((error: unknown) => {
+      if (prismaTransactionErrorCode(error) === 'P2021') return null;
+      throw error;
+    })
+    : [];
+  const submissionById = new Map(submissions?.map((record) => [record.confirmationId, record]));
+  const refundSubmissionEnabled = submissions !== null && cardRefundSubmissionActive();
+
   const rows = await Promise.all(
     disputes.map(async (dispute) => {
       const evidenceUrls = await Promise.all(
@@ -62,6 +79,8 @@ export default async function AdminDisputesPage({
         id: dispute.id,
         deliveryRequestId: dispute.deliveryRequestId,
         createdAt: dispute.createdAt.toISOString(),
+        updatedAt: dispute.updatedAt.toISOString(),
+        orderTotal: dispute.totalSnapshot?.toFixed(2) ?? null,
         customerConfirmed: dispute.customerConfirmed,
         confirmedAt: dispute.confirmedAt?.toISOString() ?? null,
         disputeStatus: dispute.disputeStatus,
@@ -74,6 +93,7 @@ export default async function AdminDisputesPage({
           : [],
         resolutionNotes: dispute.resolutionNotes,
         refundAmount: dispute.refundAmount ? dispute.refundAmount.toFixed(2) : null,
+        refundSubmission: submissionById.get(dispute.id) ?? null,
       };
     })
   );
@@ -105,7 +125,7 @@ export default async function AdminDisputesPage({
       </OtwCard>
 
       <OtwCard className="mt-4">
-        <DisputeResolutionTable disputes={rows} />
+        <DisputeResolutionTable disputes={rows} refundSubmissionEnabled={refundSubmissionEnabled} />
       </OtwCard>
     </OtwPageShell>
   );

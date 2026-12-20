@@ -36,9 +36,11 @@ vi.mock('@/lib/stripe', () => ({
 describe('Stripe Webhook - Plan Resolution Recovery', () => {
   const mockPrisma = {
     stripeWebhookEvent: {
-      create: vi.fn(),
+      findUnique: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     membershipSubscription: {
+      findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn(),
       upsert: vi.fn(),
       update: vi.fn(),
@@ -50,7 +52,7 @@ describe('Stripe Webhook - Plan Resolution Recovery', () => {
       findUnique: vi.fn(),
     },
     paymentTransaction: {
-      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     serviceMilesWallet: {
       findUnique: vi.fn(),
@@ -84,10 +86,13 @@ describe('Stripe Webhook - Plan Resolution Recovery', () => {
 
   it('should resolve plan from checkout session when subscription metadata is missing', async () => {
     const event = {
+      id: "evt_fixture",
       type: 'invoice.payment_succeeded',
       data: {
         object: {
           id: 'in_123',
+          status: 'paid',
+          currency: 'usd',
           subscription: 'sub_123',
           customer: 'cus_123',
         },

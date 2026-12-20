@@ -1,3 +1,4 @@
+import { acknowledgementStatusLabel, getAdminBookingAcknowledgement } from '@/lib/admin-booking-acknowledgements';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
@@ -8,48 +9,15 @@ import { requireRole } from '@/lib/auth';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { serverFeatureFlags } from '@/lib/featureFlags';
 import { purgeExpiredPickupPassForRequest } from '@/lib/pickup-pass';
-import { closeRequestChat } from '@/lib/request-chat';
+import { cancelRequestAction } from '../actions';
+import QueryPopupAlert from '@/components/ui/query-popup-alert';
 import PickupVerificationPanel from '@/components/requests/PickupVerificationPanel';
 import RequestChat from '@/components/messages/RequestChat';
 import RequestRouteStopList from '@/components/requests/RequestRouteStopList';
 import { formatDistanceToNow } from 'date-fns';
 import { headers } from 'next/headers';
-import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getRequestRouteStops } from '@/lib/request-stops';
-
-async function refundRequestAction(formData: FormData) {
-  'use server';
-  await requireRole(['ADMIN']);
-  const id = String(formData.get('id'));
-  const adminUser = await getCurrentUser();
-  if (!adminUser) {
-    throw new Error('Unauthorized');
-  }
-
-  const prisma = getPrisma();
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.deliveryRequest.update({
-        where: { id },
-        data: { status: 'CANCELED' },
-      });
-
-      await closeRequestChat(tx, {
-        deliveryRequestId: id,
-        senderUserId: adminUser.id,
-        senderRole: adminUser.role,
-      });
-    });
-  } catch (error) {
-    console.error('Failed to cancel request:', error);
-  }
-
-  revalidatePath('/admin/requests');
-  revalidatePath(`/admin/requests/${id}`);
-  redirect('/admin/requests');
-}
 
 async function getRequest(id: string) {
   const prisma = getPrisma();
@@ -109,7 +77,7 @@ export default async function AdminRequestDetailPage({
   searchParams
 }: {
   params: { id: string };
-  searchParams?: { id?: string };
+  searchParams?: { id?: string; cancelError?: string };
 }) {
   await requireRole(['ADMIN']);
   const currentUser = await getCurrentUser();
@@ -165,6 +133,7 @@ export default async function AdminRequestDetailPage({
   }
 
   const request = await getRequest(resolvedId) as any;
+  const acknowledgement = request ? await getAdminBookingAcknowledgement(resolvedId) : null;
   const routeStops = request
     ? getRequestRouteStops(request.quoteBreakdown, {
         pickupAddress: request.pickupAddress,
@@ -174,6 +143,7 @@ export default async function AdminRequestDetailPage({
 
   return (
     <OtwPageShell>
+      <QueryPopupAlert message={resolvedSearchParams?.cancelError ?? null} clearParam="cancelError" />
       <OtwSectionHeader
         title="Request Details"
         subtitle="Review customer request, route, and assignment."
@@ -199,14 +169,14 @@ export default async function AdminRequestDetailPage({
               Edit Request
             </OtwButton>
             {!['CANCELED', 'DELIVERED'].includes(request.status) && (
-              <form action={refundRequestAction}>
+              <form action={cancelRequestAction}>
                 <input type="hidden" name="id" value={resolvedId} />
                 <OtwButton 
                   variant="red" 
                   type="submit"
                   className="h-8 text-xs"
                 >
-                  Cancel & Refund
+                  Cancel Request
                 </OtwButton>
               </form>
             )}
@@ -228,6 +198,36 @@ export default async function AdminRequestDetailPage({
                 Created {formatDistanceToNow(new Date(request.createdAt), { addSuffix: true })}
               </div>
             </div>
+
+            <section aria-label="Booking acknowledgment" className="rounded-lg bg-white/5 p-4 text-sm">
+              <h2 className="font-semibold text-white">Booking acknowledgment</h2>
+              {acknowledgement?.available ? (
+                acknowledgement.job ? (
+                  <dl className="mt-2 space-y-1 text-white/80">
+                    <div><dt className="inline">Status</dt> <dd className="inline">{acknowledgementStatusLabel(acknowledgement.job.status)}</dd></div>
+                    <div><dt className="inline">Attempts</dt> <dd className="inline">{acknowledgement.job.attempts}</dd></div>
+                    {acknowledgement.job.sentAt && (
+                      <div><dt className="inline">Provider accepted</dt>{' '}
+                        <dd className="inline">{formatDistanceToNow(acknowledgement.job.sentAt, { addSuffix: true })}</dd>
+                      </div>
+                    )}
+                    {acknowledgement.job.providerMessageId && (
+                      <div><dt className="inline">Provider reference</dt>{' '}
+                        <dd className="inline break-all font-mono">{acknowledgement.job.providerMessageId}</dd>
+                      </div>
+                    )}
+                    {acknowledgement.job.lastError && (
+                      <div><dt className="inline">Last error code</dt>{' '}
+                        <dd className="inline font-mono">{acknowledgement.job.lastError}</dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : <p className="mt-2">No acknowledgment job was recorded.</p>
+              ) : <p className="mt-2">Acknowledgment status is temporarily unavailable.</p>}
+              {acknowledgement?.available && acknowledgement.job?.status === 'REVIEW' && (
+                <p className="mt-2">Verify the provider outcome before sending another message.</p>
+              )}
+            </section>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="p-4 rounded-lg bg-white/5">

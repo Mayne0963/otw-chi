@@ -13,5 +13,6 @@ export function getStripe(): Stripe {
 }
 
 export function constructStripeEvent(payload: string, signature: string, secret: string) {
+  if (!secret.trim() || !signature) throw new Error('Webhook verification unavailable');
   return Stripe.webhooks.constructEvent(payload, signature, secret);
 }

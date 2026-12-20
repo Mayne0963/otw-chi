@@ -11,16 +11,15 @@ import { formatDistanceToNow } from 'date-fns';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { grantMembershipMilesForPeriod } from '@/lib/membership-benefits';
-import { getStripe } from '@/lib/stripe';
 import {
   buildBusinessAddressSummary,
   formatBusinessIndustryLabel,
 } from '@/lib/business-membership-profile';
 import { isBusinessMembershipPlanName } from '@/lib/membership';
+import { getBusinessMembershipInvoicePlanConfig } from '@/lib/business-membership-invoice';
 import {
-  formatBusinessMembershipInvoiceAmount,
-  getBusinessMembershipInvoicePlanConfig,
-} from '@/lib/business-membership-invoice';
+  businessStripeDraftAmount, businessStripeDraftPending, businessStripeDraftsActive, prepareBusinessMembershipDraft,
+} from '@/lib/business-membership-invoice-draft';
 
 function formatDistanceSafe(value: unknown) {
   const date =
@@ -54,14 +53,6 @@ function AdminMembershipsLoading() {
 function buildMembershipAdminPath(params: Record<string, string>) {
   const search = new URLSearchParams(params);
   return `/admin/memberships?${search.toString()}`;
-}
-
-function getActionRedirectError(error: unknown, fallbackMessage: string) {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-
-  return fallbackMessage;
 }
 
 function getBusinessProfileMetrics(memberships: MembershipRow[]) {
@@ -210,10 +201,11 @@ export async function reviewBusinessInvoiceRequestAction(formData: FormData) {
     redirect(buildMembershipAdminPath({ invoiceError: 'This request has already been converted into an invoice workflow.' }));
   }
 
-  await prisma.businessMembershipInvoiceRequest.update({
-    where: { id: request.id },
+  const reviewed = await prisma.businessMembershipInvoiceRequest.updateMany({
+    where: { id: request.id, status: 'PENDING', invoiceWorkflowType: null },
     data: { status: 'REVIEWED' },
   });
+  if (!reviewed.count) redirect(buildMembershipAdminPath({ invoiceError: 'The request changed. Refresh before review.' }));
 
   revalidatePath('/admin/memberships');
 
@@ -253,10 +245,14 @@ export async function declineBusinessInvoiceRequestAction(formData: FormData) {
     redirect(buildMembershipAdminPath({ invoiceSuccess: `${request.businessLegalName} is already marked declined.` }));
   }
 
-  await prisma.businessMembershipInvoiceRequest.update({
-    where: { id: request.id },
+  const closed = await prisma.businessMembershipInvoiceRequest.updateMany({
+    where: {
+      id: request.id, status: { in: ['PENDING', 'REVIEWED'] },
+      invoiceWorkflowType: null, invoiceStartedAt: null, stripeInvoiceId: null,
+    },
     data: { status: 'CLOSED' },
   });
+  if (!closed.count) redirect(buildMembershipAdminPath({ invoiceError: 'Billing has started or the request changed.' }));
 
   revalidatePath('/admin/memberships');
 
@@ -292,14 +288,17 @@ export async function startManualBusinessInvoiceRequestAction(formData: FormData
     redirect(buildMembershipAdminPath({ invoiceError: 'An invoice workflow has already been started for this request.' }));
   }
 
-  await prisma.businessMembershipInvoiceRequest.update({
-    where: { id: request.id },
+  const marked = await prisma.businessMembershipInvoiceRequest.updateMany({
+    where: {
+      id: request.id, status: 'REVIEWED', invoiceWorkflowType: null, invoiceStartedAt: null, stripeInvoiceId: null,
+    },
     data: {
       status: 'CONVERTED',
       invoiceWorkflowType: 'MANUAL',
       invoiceStartedAt: new Date(),
     },
   });
+  if (!marked.count) redirect(buildMembershipAdminPath({ invoiceError: 'Review the request before starting billing. A workflow may already exist.' }));
 
   revalidatePath('/admin/memberships');
 
@@ -320,124 +319,17 @@ export async function startStripeBusinessInvoiceRequestAction(formData: FormData
     redirect(buildMembershipAdminPath({ invoiceError: 'Invoice request id is required.' }));
   }
 
-  const prisma = getPrisma();
-  const request = await getBusinessInvoiceRequestForAction(requestId);
-
-  if (!request) {
-    redirect(buildMembershipAdminPath({ invoiceError: 'Business invoice request not found.' }));
-  }
-
-  if (request.status === 'CLOSED') {
-    redirect(buildMembershipAdminPath({ invoiceError: 'Declined requests cannot start an invoice workflow.' }));
-  }
-
-  if (request.invoiceStartedAt || request.stripeInvoiceId || request.invoiceWorkflowType) {
-    redirect(buildMembershipAdminPath({ invoiceError: 'An invoice workflow has already been started for this request.' }));
-  }
-
-  const planConfig = getBusinessMembershipInvoicePlanConfig(request.planName);
-  if (!planConfig.supportsStripeInvoice || !planConfig.amountCents) {
-    redirect(
-      buildMembershipAdminPath({
-        invoiceError: `${request.planName} requires manual invoice handling because pricing is custom.`,
-      }),
-    );
-  }
-
-  const stripe = getStripe();
-  let successMessage = `Started Stripe invoice for ${request.businessLegalName} (${formatBusinessMembershipInvoiceAmount(planConfig.amountCents)}).`;
-
-  try {
-    const existingCustomers = await stripe.customers.list({
-      email: request.primaryContactEmail,
-      limit: 1,
-    });
-
-    const customer =
-      existingCustomers.data[0] ??
-      (await stripe.customers.create({
-        email: request.primaryContactEmail,
-        name: request.primaryContactFullName,
-        phone: request.primaryContactPhone,
-        address: {
-          line1: request.primaryBusinessStreetAddress,
-          city: request.primaryBusinessCity,
-          state: request.primaryBusinessStateProvince,
-          postal_code: request.primaryBusinessPostalCode,
-          country:
-            request.primaryBusinessCountry.trim().toUpperCase() === 'UNITED STATES'
-              ? 'US'
-              : undefined,
-        },
-        metadata: {
-          purpose: 'business_membership_invoice_request',
-          requestId: request.id,
-          planName: request.planName,
-          businessLegalName: request.businessLegalName,
-        },
-      }));
-
-    const draftInvoice = await stripe.invoices.create({
-      customer: customer.id,
-      collection_method: 'send_invoice',
-      days_until_due: 30,
-      description: `${request.planName} membership invoice request for ${request.businessLegalName}`,
-      metadata: {
-        purpose: 'business_membership_invoice_request',
-        requestId: request.id,
-        userId: request.userId ?? '',
-        planName: request.planName,
-        businessLegalName: request.businessLegalName,
-      },
-    });
-
-    await stripe.invoiceItems.create({
-      customer: customer.id,
-      invoice: draftInvoice.id,
-      amount: planConfig.amountCents,
-      currency: 'usd',
-      description: `${request.planName} membership for ${request.businessLegalName}`,
-      metadata: {
-        purpose: 'business_membership_invoice_request',
-        requestId: request.id,
-        planName: request.planName,
-      },
-    });
-
-    const finalizedInvoice = await stripe.invoices.finalizeInvoice(draftInvoice.id);
-
-    await prisma.businessMembershipInvoiceRequest.update({
-      where: { id: request.id },
-      data: {
-        status: 'CONVERTED',
-        invoiceWorkflowType: 'STRIPE',
-        stripeInvoiceId: finalizedInvoice.id,
-        invoiceStartedAt: new Date(),
-      },
-    });
-
-    try {
-      await stripe.invoices.sendInvoice(finalizedInvoice.id);
-    } catch (sendError) {
-      console.error('[startStripeBusinessInvoiceRequestAction] Failed to send finalized Stripe invoice:', sendError);
-      successMessage = `Created Stripe invoice ${finalizedInvoice.id} for ${request.businessLegalName}, but email delivery needs manual follow-up in Stripe.`;
-    }
-  } catch (error) {
-    console.error('[startStripeBusinessInvoiceRequestAction] Failed to create Stripe invoice:', error);
-    redirect(
-      buildMembershipAdminPath({
-        invoiceError: getActionRedirectError(error, 'Failed to create Stripe invoice. Please try again.'),
-      }),
-    );
-  }
-
+  const result = await prepareBusinessMembershipDraft(requestId, formData.get('resume') === 'true');
   revalidatePath('/admin/memberships');
-
-  redirect(
-    buildMembershipAdminPath({
-      invoiceSuccess: successMessage,
-    }),
-  );
+  if (result === 'ready') {
+    redirect(buildMembershipAdminPath({ invoiceSuccess: 'Stripe draft verified. Agreement and invoice delivery are pending.' }));
+  }
+  const errors = {
+    disabled: 'Stripe invoice drafts are disabled.',
+    unavailable: 'Review the request and verify fixed pricing and workflow status.',
+    review: 'Check the pending Stripe draft. Resume within the safe retry window or reconcile in Stripe.',
+  };
+  redirect(buildMembershipAdminPath({ invoiceError: errors[result] }));
 }
 
 async function getMembershipsData() {
@@ -830,6 +722,19 @@ function InvoiceRequestStatusPill({ status }: { status: BusinessInvoiceRequestRo
 function InvoiceWorkflowSummary({ request }: { request: BusinessInvoiceRequestRow }) {
   const planConfig = getBusinessMembershipInvoicePlanConfig(request.planName);
 
+  if (request.invoiceWorkflowType === 'STRIPE_DRAFT_READY' || businessStripeDraftPending(request.invoiceWorkflowType)) {
+    return (
+      <div className="min-w-[220px] space-y-1 text-xs text-white/60">
+        <div className="font-medium text-white">
+          {request.invoiceWorkflowType === 'STRIPE_DRAFT_READY' ? 'Stripe draft verified' : 'Stripe draft pending review'}
+        </div>
+        <div>{planConfig.billingLabel}</div>
+        {request.stripeInvoiceId && <div className="font-mono">{request.stripeInvoiceId}</div>}
+        <div>Invoice delivery has not started.</div>
+      </div>
+    );
+  }
+
   if (request.invoiceWorkflowType === 'STRIPE') {
     return (
       <div className="min-w-[220px] space-y-1 text-xs text-white/60">
@@ -859,8 +764,8 @@ function InvoiceWorkflowSummary({ request }: { request: BusinessInvoiceRequestRo
       <div className="font-medium text-white">Not started</div>
       <div>{planConfig.billingLabel}</div>
       <div className="text-white/45">
-        {planConfig.supportsStripeInvoice
-          ? 'Stripe-sendable invoice available, or start a manual invoice workflow.'
+        {businessStripeDraftAmount(request.planName)
+          ? 'Review the request to prepare a Stripe draft or start a manual workflow.'
           : 'Custom pricing. Start the manual invoice workflow after review.'}
       </div>
     </div>
@@ -868,11 +773,12 @@ function InvoiceWorkflowSummary({ request }: { request: BusinessInvoiceRequestRo
 }
 
 function InvoiceRequestActionsCell({ request }: { request: BusinessInvoiceRequestRow }) {
-  const planConfig = getBusinessMembershipInvoicePlanConfig(request.planName);
-  const canAccept = request.status === 'PENDING';
-  const canDecline = request.status === 'PENDING' || request.status === 'REVIEWED';
+  const canAccept = request.status === 'PENDING' && !request.invoiceWorkflowType;
+  const canDecline = (request.status === 'PENDING' || request.status === 'REVIEWED') && !request.invoiceWorkflowType;
   const canStartWorkflow =
-    request.status !== 'CLOSED' && !request.invoiceStartedAt && !request.stripeInvoiceId && !request.invoiceWorkflowType;
+    request.status === 'REVIEWED' && !request.invoiceStartedAt && !request.stripeInvoiceId && !request.invoiceWorkflowType;
+  const stripeDraftsActive = businessStripeDraftsActive();
+  const canResumeDraft = stripeDraftsActive && businessStripeDraftPending(request.invoiceWorkflowType);
 
   return (
     <div className="min-w-[260px] space-y-3">
@@ -886,11 +792,12 @@ function InvoiceRequestActionsCell({ request }: { request: BusinessInvoiceReques
           </form>
         ) : null}
 
-        {canStartWorkflow && planConfig.supportsStripeInvoice ? (
+        {((stripeDraftsActive && canStartWorkflow && businessStripeDraftAmount(request.planName)) || canResumeDraft) ? (
           <form action={startStripeBusinessInvoiceRequestAction}>
             <input type="hidden" name="requestId" value={request.id} />
+            {canResumeDraft && <input type="hidden" name="resume" value="true" />}
             <OtwButton type="submit" variant="gold" size="sm" className="h-auto">
-              Start Stripe Invoice
+              {canResumeDraft ? 'Resume Stripe Draft' : 'Prepare Stripe Draft'}
             </OtwButton>
           </form>
         ) : null}
@@ -916,17 +823,11 @@ function InvoiceRequestActionsCell({ request }: { request: BusinessInvoiceReques
 
       {request.status === 'REVIEWED' && canStartWorkflow ? (
         <div className="text-[11px] leading-5 text-emerald-200/80">
-          Accepted and ready for billing. After payment clears, use the Assign Membership card above to activate service.
+          Reviewed and ready to prepare billing.
         </div>
       ) : null}
 
-      {request.status === 'PENDING' && canStartWorkflow ? (
-        <div className="text-[11px] leading-5 text-white/45">
-          Review before billing when possible. Starting an invoice also converts the request into an active billing workflow.
-        </div>
-      ) : null}
-
-      {!canStartWorkflow && request.status === 'CONVERTED' ? (
+      {request.status === 'CONVERTED' && request.invoiceWorkflowType !== 'STRIPE_DRAFT_READY' ? (
         <div className="text-[11px] leading-5 text-white/45">
           Billing workflow already started. Activate the membership only after payment is confirmed.
         </div>
@@ -1028,6 +929,11 @@ function InvoiceRequestsCard({ invoiceRequests }: { invoiceRequests: BusinessInv
                     </td>
                     <td className="px-4 py-3">
                       <InvoiceRequestActionsCell request={request} />
+                      {request.userId && request.status === 'CONVERTED' && (
+                        <OtwButton as="a" href={`/admin/memberships/agreements/${request.id}`} variant="outline" size="sm" className="mt-2">
+                          Business agreement
+                        </OtwButton>
+                      )}
                     </td>
                   </tr>
                 );

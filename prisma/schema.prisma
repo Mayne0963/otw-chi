@@ -243,6 +243,7 @@ model User {
   businessMembershipInvoiceRequests BusinessMembershipInvoiceRequest[]
   driverApplications DriverApplication[]
   deliveryRequests   DeliveryRequest[]
+  recurringBookingSeries RecurringBookingSeries[]
   overageInvoicePeriods OverageInvoicePeriod[]
   overageLineItems   OverageLineItem[]
   promoRedemptions   PromoRedemption[]
@@ -419,10 +420,98 @@ model BusinessMembershipInvoiceRequest {
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
+  agreements BusinessMembershipAgreement[]
+  invoiceDelivery BusinessMembershipInvoiceDelivery?
+
   @@index([status, createdAt])
   @@index([invoiceWorkflowType])
   @@index([planName])
   @@index([userId])
+}
+
+model ScheduledBookingCapacity {
+  id       Int    @id
+  revision BigInt @default(0)
+}
+
+model RecurringBookingSeries {
+  id              String      @id @default(cuid())
+  userId          String
+  sourceRequestId String
+  idempotencyKey  String
+  serviceType     ServiceType
+  addresses       String[]
+  intervalDays    Int
+  timeZone        String
+  firstLocalTime  String
+  canceledAt      DateTime?
+  createdAt       DateTime    @default(now())
+
+  owner User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sourceRequest DeliveryRequest @relation(fields: [sourceRequestId], references: [id], onDelete: Restrict)
+  occurrences RecurringBookingOccurrence[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+}
+
+model RecurringBookingOccurrence {
+  id              String   @id @default(cuid())
+  seriesId        String
+  scheduledAt     DateTime
+  deliveryRequestId String? @unique
+
+  series RecurringBookingSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  deliveryRequest DeliveryRequest? @relation(fields: [deliveryRequestId], references: [id], onDelete: Restrict)
+
+  @@unique([seriesId, scheduledAt])
+}
+
+model BusinessMembershipAgreement {
+  id                 String   @id @default(cuid())
+  invoiceRequestId   String
+  version            Int
+  testMode           Boolean
+  ownerUserId        String
+  businessLegalName  String
+  planName           String
+  monthlyAmountCents Int
+  termMonths         Int
+  monthlyLimit       Int?
+  serviceUnit        String?
+  terms              String   @db.Text
+  digest             String
+  expiresAt          DateTime
+  publishedByUserId  String
+  publishedAt        DateTime @default(now())
+  withdrawnAt        DateTime?
+  withdrawnByUserId  String?
+  acceptedAt         DateTime?
+  acceptedByUserId   String?
+  signerName         String?
+
+  invoiceRequest BusinessMembershipInvoiceRequest @relation(fields: [invoiceRequestId], references: [id])
+  invoiceDelivery BusinessMembershipInvoiceDelivery?
+
+  @@unique([invoiceRequestId, testMode, version], map: "BusinessMembershipAgreement_request_mode_version_key")
+}
+
+model BusinessMembershipInvoiceDelivery {
+  invoiceRequestId String   @id
+  agreementId      String   @unique
+  stripeInvoiceId  String   @unique
+  stripeCustomerId String
+  livemode         Boolean
+  requestedById    String
+  createdAt        DateTime @default(now())
+  releasedAt       DateTime?
+
+  providerPaidCents Int       @default(0)
+  reconciledAt      DateTime?
+
+  invoiceRequest BusinessMembershipInvoiceRequest @relation(fields: [invoiceRequestId], references: [id])
+  agreement BusinessMembershipAgreement @relation(fields: [agreementId], references: [id])
+  payments PaymentTransaction[]
 }
 
 model DriverProfile {
@@ -440,6 +529,9 @@ model DriverProfile {
   locationPings     DriverLocationPing[]
   navigationSettings DriverNavigationSettings?
   telemetry         DriverTelemetry[]
+  availabilityWindows DriverAvailabilityWindow[]
+  complianceReviews DriverComplianceReview[]
+  fleetVehicle      FleetVehicle?
 
   // New Extensions
   tierLevel       DriverTier      @default(PROBATION)
@@ -448,6 +540,71 @@ model DriverProfile {
   bonus5StarCents Int             @default(0)
   performanceMetrics Json?
   timeLogs        DriverTimeLog[]
+}
+
+model DriverAvailabilityWindow {
+  id                String        @id @default(cuid())
+  driverId          String
+  driver            DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  startsAt          DateTime
+  endsAt            DateTime
+  createdAt         DateTime      @default(now())
+  createdByUserId   String
+  withdrawnAt       DateTime?
+  withdrawnByUserId String?
+
+  @@index([driverId, startsAt, endsAt])
+}
+
+enum DriverComplianceKind {
+  LICENSE
+  BACKGROUND_REVIEW
+  TRAINING
+}
+
+model DriverComplianceReview {
+  id              String               @id @default(cuid())
+  driverId        String
+  driver          DriverProfile        @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  kind            DriverComplianceKind
+  expiresAt       DateTime
+  verifiedAt      DateTime             @default(now())
+  verifiedById    String
+  revokedAt       DateTime?
+  revokedById     String?
+
+  @@index([driverId, kind, expiresAt])
+}
+
+enum FleetVehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  RETIRED
+}
+
+model FleetVehicle {
+  id          String             @id @default(cuid())
+  code        String             @unique
+  label       String
+  status      FleetVehicleStatus @default(AVAILABLE)
+  driverId    String?            @unique
+  driver      DriverProfile?     @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  revision    Int                @default(0)
+  changes     FleetVehicleChange[]
+  assignments DriverAssignment[]
+}
+
+model FleetVehicleChange {
+  id          String             @id @default(cuid())
+  vehicleId   String
+  vehicle     FleetVehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId    String?
+  status      FleetVehicleStatus
+  revision    Int
+  actorId     String
+  recordedAt  DateTime           @default(now())
+
+  @@unique([vehicleId, revision])
 }
 
 model CustomerProfile {
@@ -567,6 +724,7 @@ model DeliveryRequest {
   receiptVerificationId String?  // latest linked receipt
   confirmationId      String? // linked confirmation record
   isLocked            Boolean      @default(false)
+  bookingAcknowledgement BookingAcknowledgement?
   messages            RequestMessage[]
   lockedAt            DateTime?
   lockReason          String?
@@ -577,11 +735,30 @@ model DeliveryRequest {
   otwTrueEmployeeId   String?
   otwTrueEmployee     OtwTrueEmployee? @relation(fields: [otwTrueEmployeeId], references: [id])
 
+  sourceRecurringSeries RecurringBookingSeries[]
+  recurringOccurrence RecurringBookingOccurrence?
+
   @@index([userId])
   @@index([status])
+  @@index([isScheduled, status, scheduledFor])
   @@index([dispatchAt])
   @@index([otwTrueEmployeeId])
   @@unique([userId, idempotencyKey])
+}
+
+model BookingAcknowledgement {
+  requestId         String          @id
+  request           DeliveryRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  payload           Json
+  status            String          @default("PENDING")
+  attempts          Int             @default(0)
+  availableAt       DateTime        @default(now())
+  firstAttemptAt    DateTime?
+  providerMessageId String?
+  lastError         String?
+  sentAt            DateTime?
+
+  @@index([status, availableAt])
 }
 
 model OtwTrueEmployee {
@@ -593,7 +770,7 @@ model OtwTrueEmployee {
   isActive       Boolean  @default(true)
   removedAt      DateTime?
   createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  updatedAt      DateTime @default(now()) @updatedAt
 
   owner        User  @relation("OtwTrueOwner", fields: [ownerUserId], references: [id])
   employeeUser User? @relation("OtwTrueEmployeeUser", fields: [employeeUserId], references: [id])
@@ -615,7 +792,7 @@ model OtwTrueEmployeeBenefitYear {
   commuteRidesUsed       Int      @default(0)
   roadsideAssistsUsed    Int      @default(0)
   createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  updatedAt              DateTime @default(now()) @updatedAt
 
   employee OtwTrueEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
@@ -736,6 +913,7 @@ model BusinessMembershipProfile {
 }
 
 model PaymentTransaction {
+  stripeReference      String?  @unique
   id                   String   @id @default(cuid())
   userId               String
   amountCents          Int
@@ -750,10 +928,35 @@ model PaymentTransaction {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
+  businessInvoiceRequestId String?
+  businessInvoiceDelivery BusinessMembershipInvoiceDelivery? @relation(fields: [businessInvoiceRequestId], references: [invoiceRequestId], onDelete: Restrict)
+
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId, createdAt])
   @@index([orderId])
+  @@index([businessInvoiceRequestId])
+}
+
+model StripeRefund {
+  stripeAccountId             String
+  livemode                    Boolean
+  stripeRefundId              String
+  chargeId                    String?
+  paymentIntentId             String?
+  amountMinor                 Int
+  currency                    String
+  status                      String
+  balanceTransactionId        String?
+  failureBalanceTransactionId String?
+  stripeCreatedAt             DateTime
+  lastStripeEventAt           DateTime
+  lastStripeEventId           String
+
+  @@id([stripeAccountId, livemode, stripeRefundId])
+  @@index([paymentIntentId])
+  @@index([chargeId])
+  @@index([stripeAccountId, livemode, currency, status, stripeCreatedAt], map: "StripeRefund_reporting_idx")
 }
 
 model NIPLedger {
@@ -825,6 +1028,8 @@ model DriverAssignment {
   id         String   @id @default(cuid())
   driverId   String
   deliveryRequestId String?
+  fleetVehicleId String?
+  fleetVehicle FleetVehicle? @relation(fields: [fleetVehicleId], references: [id], onDelete: Restrict)
   assignedAt DateTime @default(now())
   
   deliveryRequest DeliveryRequest? @relation(fields: [deliveryRequestId], references: [id])
@@ -832,6 +1037,7 @@ model DriverAssignment {
 
   @@index([driverId])
   @@index([deliveryRequestId])
+  @@index([fleetVehicleId])
 }
 
 model DriverLocationPing {
@@ -1062,11 +1268,25 @@ model OrderConfirmation {
   deliveryRequest      DeliveryRequest     @relation(fields: [deliveryRequestId], references: [id])
   receiptVerification  ReceiptVerification? @relation(fields: [receiptVerificationId], references: [id])
   auditLogs            AuditLog[]
+  refundSubmission     DeliveryRefundSubmission?
 
   @@index([userId])
   @@index([disputeStatus])
   @@index([createdAt])
   @@index([receiptVerificationId])
+}
+
+model DeliveryRefundSubmission {
+  confirmationId  String   @id
+  chargeId        String   @unique
+  paymentIntentId String   @unique
+  amountCents     Int
+  livemode        Boolean
+  requestedById   String
+  stripeRefundId  String?  @unique
+  createdAt       DateTime @default(now())
+
+  confirmation OrderConfirmation @relation(fields: [confirmationId], references: [id])
 }
 
 model AuditLog {

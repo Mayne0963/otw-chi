@@ -1,9 +1,13 @@
 'use server';
 
+import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
+import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
+import { z } from 'zod';
+import { bookingAttempt,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { getPrisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth/roles';
 import {
-  getActiveSubscription,
+  getActiveSubscriptionUncached,
   getMembershipBenefits,
   getPlanCodeFromSubscription,
 } from '@/lib/membership';
@@ -11,8 +15,8 @@ import { resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import { cancelDeliveryRequest, submitDeliveryRequest } from '@/lib/delivery-submit';
 import { purgeExpiredPickupPassForRequest } from '@/lib/pickup-pass';
-import { closeRequestChat } from '@/lib/request-chat';
-import { syncOtwTrueEmployeeAccessForUser, isOtwTrueBenefitType } from '@/lib/otw-true';
+import { bookingLocations, getBookingRoad } from "@/lib/booking-route";
+import { buildOtwTrueJobSiteBusinessValidationAddress, syncOtwTrueEmployeeAccessForUser, isOtwTrueBenefitType } from '@/lib/otw-true';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { sendZapierWebhook } from '@/lib/services/zapier';
@@ -54,12 +58,7 @@ export async function cancelOrderAction(orderId: string) {
       throw new Error('Order cannot be canceled in current status');
     }
 
-    await cancelDeliveryRequest(orderId, user.id);
-    await closeRequestChat(prisma, {
-      deliveryRequestId: orderId,
-      senderUserId: user.id,
-      senderRole: user.role,
-    });
+    await cancelDeliveryRequest(orderId, user.id, user);
     revalidatePath(`/order/${orderId}`);
     revalidatePath(`/requests/${orderId}`);
     revalidatePath('/requests');
@@ -87,86 +86,25 @@ export type UserRequestListItem = {
   href: string;
 };
 
-const toRadians = (deg: number) => (deg * Math.PI) / 180;
-
-const haversineMiles = (lat1: number, lng1: number, lat2: number, lng2: number) => {
-  const R = 3959;
-  const dLat = toRadians(lat2 - lat1);
-  const dLng = toRadians(lng2 - lng1);
-  const lat1Rad = toRadians(lat1);
-  const lat2Rad = toRadians(lat2);
-  const sinLat = Math.sin(dLat / 2);
-  const sinLng = Math.sin(dLng / 2);
-  const h = sinLat * sinLat + Math.cos(lat1Rad) * Math.cos(lat2Rad) * sinLng * sinLng;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-};
-
-const computeMilesFromHere = async (
-  pickupLat: number,
-  pickupLng: number,
-  dropoffLat: number,
-  dropoffLng: number
-) => {
-  const apiKey = process.env.HERE_API_KEY;
-  if (!apiKey) {
-    return haversineMiles(pickupLat, pickupLng, dropoffLat, dropoffLng);
-  }
-
-  const url = new URL('https://router.hereapi.com/v8/routes');
-  url.searchParams.set('transportMode', 'car');
-  url.searchParams.set('origin', `${pickupLat},${pickupLng}`);
-  url.searchParams.set('destination', `${dropoffLat},${dropoffLng}`);
-  url.searchParams.set('return', 'summary');
-  url.searchParams.set('routingMode', 'fast');
-  url.searchParams.set('apiKey', apiKey);
-
-  try {
-    const res = await fetch(url.toString(), { cache: 'no-store' });
-    if (!res.ok) {
-      return haversineMiles(pickupLat, pickupLng, dropoffLat, dropoffLng);
-    }
-    const data = (await res.json()) as {
-      routes?: Array<{ sections?: Array<{ summary?: { length?: number } }> }>;
-    };
-    const lengthMeters = data.routes?.[0]?.sections?.[0]?.summary?.length;
-    if (typeof lengthMeters !== 'number' || !Number.isFinite(lengthMeters)) {
-      return haversineMiles(pickupLat, pickupLng, dropoffLat, dropoffLng);
-    }
-    return Math.max(0.1, lengthMeters / 1609.34);
-  } catch {
-    return haversineMiles(pickupLat, pickupLng, dropoffLat, dropoffLng);
-  }
-};
-
-
 export async function createRequestAction(formData: FormData) {
-  const pickup = String(formData.get('pickup') ?? '');
-  const dropoff = String(formData.get('dropoff') ?? '');
+  if (!deliveryOperationsActive()) throw new Error('Operational booking unavailable. Use the service request form.');
+  const requestedPickup = String(formData.get('pickup') ?? '');
+  let destination = String(formData.get('dropoff') ?? '');
   const st = String(formData.get('serviceType') ?? 'FOOD').toUpperCase();
   const notes = String(formData.get('notes') ?? '');
   const paymentPreferenceInput = String(formData.get('paymentPreference') ?? '')
     .trim()
     .toUpperCase();
-  const parseNumber = (value: FormDataEntryValue | null) => {
-    if (typeof value !== 'string') return Number.NaN;
-    const trimmed = value.trim();
-    if (!trimmed) return Number.NaN;
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : Number.NaN;
-  };
-
-  const milesInput = parseNumber(formData.get('miles'));
-  const pickupLat = parseNumber(formData.get('pickupLat'));
-  const pickupLng = parseNumber(formData.get('pickupLng'));
-  const dropoffLat = parseNumber(formData.get('dropoffLat'));
-  const dropoffLng = parseNumber(formData.get('dropoffLng'));
-  
   // Validate service type
   const serviceType = (['FOOD', 'STORE', 'FRAGILE', 'CONCIERGE', 'RIDE'].includes(st) ? st : 'FOOD') as ServiceType;
   const requestedOtwTrueBenefit = String(formData.get('otwTrueBenefitType') ?? '').trim().toUpperCase();
   const otwTrueBenefitType = isOtwTrueBenefitType(requestedOtwTrueBenefit)
     ? requestedOtwTrueBenefit
     : undefined;
+
+  if (!deliveryProgramActive(serviceType, otwTrueBenefitType)) {
+    throw new Error('Operational booking unavailable for this service. Use the service request form.');
+  }
 
   const user = await getCurrentUser();
   if (!user) throw new Error('Unauthorized');
@@ -183,30 +121,28 @@ export async function createRequestAction(formData: FormData) {
     customerPhone = '';
   }
 
-  let miles =
-    Number.isFinite(milesInput) && milesInput > 0
-      ? milesInput
-      : Number.isFinite(pickupLat) &&
-        Number.isFinite(pickupLng) &&
-        Number.isFinite(dropoffLat) &&
-        Number.isFinite(dropoffLng)
-        ? await computeMilesFromHere(pickupLat, pickupLng, dropoffLat, dropoffLng)
-        : null;
-
-  if (!miles || !Number.isFinite(miles) || miles <= 0) {
-    throw new Error('Miles estimate is required to create a request.');
-  }
-
-  const milesEstimate = Math.max(1, Math.round(miles));
-  const travelMinutesFromMiles = Math.max(5, Math.round(Math.max(0.1, miles) * 5));
-
-  await syncOtwTrueEmployeeAccessForUser(prisma, {
+  const attempt=bookingAttempt('form',z.string().uuid().parse(formData.get('bookingId')),
+    {requestedPickup,destination,serviceType,notes,otwTrueBenefitType,paymentPreferenceInput});
+  const previous=await findBooking(user.id,attempt);
+  const resume=(row:{paymentRequired:boolean;id:string})=>redirect(row.paymentRequired?`/pay/${row.id}`:`/request/${row.id}`);
+  if(previous) return resume(previous.request);
+  const entitlement = await syncOtwTrueEmployeeAccessForUser(prisma, {
     userId: user.id,
     email: user.email,
   });
+  if (otwTrueBenefitType === 'FOOD_JOB_SITE') {
+    if (!entitlement?.jobSiteBusiness) throw new Error('A linked job site is required.');
+    destination = buildOtwTrueJobSiteBusinessValidationAddress(entitlement.jobSiteBusiness);
+  }
+  const road = await getBookingRoad([requestedPickup,destination]);
+  const {pickupLocation,dropoffLocation,routeStops}=bookingLocations(road);
+  const {address:pickup,lat:pickupLat,lng:pickupLng}=pickupLocation;
+  const {address:dropoff,lat:dropoffLat,lng:dropoffLng}=dropoffLocation;
+  const miles=road.serviceMiles;
+  const milesEstimate=Math.max(1,Math.round(miles));
 
   // Get membership benefits
-  const sub = await getActiveSubscription(user.id);
+  const sub = await getActiveSubscriptionUncached(user.id);
   const planCode = getPlanCodeFromSubscription(sub);
   const membershipBenefits = getMembershipBenefits(planCode);
   const billingMode = sub?.plan?.overageBillingMode ?? OverageBillingMode.INSTANT;
@@ -233,19 +169,23 @@ export async function createRequestAction(formData: FormData) {
   const nipEarned = Math.round(finalPriceDollars * membershipBenefits.nipMultiplier);
 
   const hasActivePlan = Boolean(sub?.plan);
+  if (!hasActivePlan && (otwTrueBenefitType === 'COMMUTE_RIDE' || otwTrueBenefitType === 'ROADSIDE_ASSIST')) {
+    throw new Error('Active membership required for this benefit.');
+  }
 
-  const created = hasActivePlan
+  const booking = hasActivePlan
     ? await submitDeliveryRequest({
+        ...attempt,
         userId: user.id,
         serviceType,
-        pickupAddress: pickup,
-        dropoffAddress: dropoff,
         notes: notes || undefined,
         scheduledStart: new Date(Date.now() + 30 * 60 * 1000),
-        travelMinutes: travelMinutesFromMiles,
+
+        road,
+        tariff: pricing,
         waitMinutes: 0,
         sitAndWait: false,
-        numberOfStops: 1,
+
         returnOrExchange: false,
         cashHandling: false,
         peakHours: false,
@@ -253,9 +193,8 @@ export async function createRequestAction(formData: FormData) {
         overageBillingModeOverride,
         deliveryFeeCents: pricing.totalCents,
         otwTrueBenefitType,
-      }).then((result) => result.request)
-    : await prisma.deliveryRequest.create({
-        data: {
+      })
+    : await createFeeBooking(attempt, {
           userId: user.id,
           pickupAddress: pickup,
           dropoffAddress: dropoff,
@@ -263,12 +202,15 @@ export async function createRequestAction(formData: FormData) {
           notes: notes || null,
           status: DeliveryRequestStatus.REQUESTED,
           serviceMilesFinal: milesEstimate,
+          quoteBreakdown: {routeStops, road, tariff: pricing},
           deliveryFeeCents: pricing.totalCents, // Store in cents
           deliveryFeePaid,
           paymentRequired,
           overageBillingMode: billingMode,
-        },
       });
+  const created=booking.request;
+  if(booking.replayed) return resume(created);
+  await tryBookingAcknowledgement(created.id);
 
   let effectivePaymentRequired = hasActivePlan
     ? Boolean(created.paymentRequired)
@@ -321,7 +263,7 @@ export async function createRequestAction(formData: FormData) {
     serviceType,
     notes,
     paymentPreference: paymentPreferenceInput,
-    milesInput: Number.isFinite(milesInput) ? milesInput : null,
+    milesInput: null,
     milesComputed: miles,
     milesEstimate,
     pickupLat: Number.isFinite(pickupLat) ? pickupLat : null,

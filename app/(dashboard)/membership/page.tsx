@@ -1,3 +1,4 @@
+import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import Link from 'next/link';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
@@ -8,7 +9,6 @@ import { Check } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getActiveSubscription } from '@/lib/membership';
 import { getPrisma } from '@/lib/db';
-import { getConsumerPlanDisplayPerks } from '@/lib/membership-perks';
 
 export default async function MembershipPage() {
   const user = await getCurrentUser();
@@ -22,13 +22,7 @@ export default async function MembershipPage() {
     : null;
   const stripeReady =
     Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-  const consumerPriceIds = {
-    basic: process.env.STRIPE_PRICE_BASIC,
-    plus: process.env.STRIPE_PRICE_PLUS,
-    pro: process.env.STRIPE_PRICE_PRO,
-    elite: process.env.STRIPE_PRICE_ELITE,
-    black: process.env.STRIPE_PRICE_BLACK,
-  } as const;
+  const consumerPriceIds = consumerPriceIdsFromEnv();
 
   const planNames = [
     'OTW BASIC',
@@ -47,39 +41,6 @@ export default async function MembershipPage() {
   const planMap = new Map(planRecords.map((plan) => [plan.name, plan]));
 
   const currentPlanName = sub?.plan?.name ?? null;
-
-  const consumerPlans = [
-    {
-      name: 'OTW BASIC',
-      code: 'basic' as const,
-      price: '$99 / month',
-      features: getConsumerPlanDisplayPerks('OTW BASIC'),
-    },
-    {
-      name: 'OTW PLUS',
-      code: 'plus' as const,
-      price: '$169 / month',
-      features: getConsumerPlanDisplayPerks('OTW PLUS'),
-    },
-    {
-      name: 'OTW PRO',
-      code: 'pro' as const,
-      price: '$269 / month',
-      features: getConsumerPlanDisplayPerks('OTW PRO'),
-    },
-    {
-      name: 'OTW ELITE',
-      code: 'elite' as const,
-      price: '$429 / month',
-      features: getConsumerPlanDisplayPerks('OTW ELITE'),
-    },
-    {
-      name: 'OTW BLACK',
-      code: 'black' as const,
-      price: '$699 / month',
-      features: getConsumerPlanDisplayPerks('OTW BLACK'),
-    },
-  ];
 
   const businessPlans = [
     {
@@ -120,6 +81,11 @@ export default async function MembershipPage() {
         title="Membership Plans"
         subtitle="Upgrade your OTW experience with exclusive benefits."
       />
+      {user && (
+        <Link href="/membership/agreements" className="mb-4 inline-block text-sm underline">
+          Business agreements
+        </Link>
+      )}
       <div className="mt-4">
         <Link
           href="/pricing/compare"

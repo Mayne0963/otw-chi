@@ -3,7 +3,6 @@ import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import OtwEmptyState from '@/components/ui/otw/OtwEmptyState';
-import { getCurrentUser } from '@/lib/auth/roles';
 import { syncUserOnDashboard } from '@/lib/user-sync';
 import { getPrisma } from '@/lib/db';
 import { getActiveSubscription } from '@/lib/membership';
@@ -14,8 +13,7 @@ import Link from 'next/link';
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
-  await syncUserOnDashboard();
-  const user = await getCurrentUser();
+  const user = await syncUserOnDashboard();
   let membershipTier = 'None';
   let serviceMilesBalance = '0';
   let activeRequest: { id: string; status: string; pickup: string; dropoff: string } | null = null;

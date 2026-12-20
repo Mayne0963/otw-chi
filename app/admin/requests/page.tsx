@@ -6,20 +6,9 @@ import OtwButton from '@/components/ui/otw/OtwButton';
 import QueryPopupAlert from '@/components/ui/query-popup-alert';
 import { getPrisma } from '@/lib/db';
 import { requireRole } from '@/lib/auth';
-import { DRIVER_ACTIVE_REQUEST_STATUSES } from '@/lib/driver-assignment';
-import {
-  DISPATCH_PAYMENT_REQUIRED_ERROR,
-  isDispatchBlockedByPayment,
-} from '@/lib/request-payment';
-import { getCurrentUser } from '@/lib/auth/roles';
-import {
-  createSystemRequestMessage,
-  DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,
-} from '@/lib/request-chat';
+import { assignDriverAction } from './actions';
 import { Suspense } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { revalidatePath } from 'next/cache';
-import { redirect } from 'next/navigation';
 
 // Loading component for better UX
 function AdminRequestsLoading() {
@@ -276,130 +265,6 @@ function RequestsErrorState({ error }: { error: unknown }) {
       </OtwButton>
     </OtwCard>
   );
-}
-
-function buildAssignErrorPath(message: string) {
-  return `/admin/requests?assignError=${encodeURIComponent(message)}`;
-}
-
-export async function assignDriverAction(formData: FormData) {
-  'use server';
-  await requireRole(['ADMIN']);
-  const actor = await getCurrentUser();
-  if (!actor) {
-    throw new Error('Unauthorized');
-  }
-  const id = String(formData.get('id') ?? '');
-  const driverProfileId = String(formData.get('driverProfileId') ?? '');
-  
-  if (!id || !driverProfileId) {
-    console.warn('[assignDriverAction] Missing required parameters:', { id, driverProfileId });
-    redirect(buildAssignErrorPath('Missing request or driver selection.'));
-  }
-
-  const prisma = getPrisma();
-  const deliveryRequest = await prisma.deliveryRequest.findUnique({
-    where: { id },
-    select: {
-      assignedDriverId: true,
-      status: true,
-      userId: true,
-      paymentRequired: true,
-      deliveryFeePaid: true,
-      deliveryFeeCents: true,
-      overageBillingMode: true,
-      overageMiles: true,
-      overageStatus: true,
-      dispatchAt: true,
-    },
-  });
-  if (!deliveryRequest) {
-    console.warn('[assignDriverAction] Request not found:', id);
-    redirect(buildAssignErrorPath('Request not found.'));
-  }
-
-  const driverProfile = await prisma.driverProfile.findUnique({
-    where: { id: driverProfileId },
-    select: { id: true, userId: true },
-  });
-
-  if (isDispatchBlockedByPayment(deliveryRequest)) {
-    redirect(buildAssignErrorPath(DISPATCH_PAYMENT_REQUIRED_ERROR));
-  }
-  if (deliveryRequest.dispatchAt && deliveryRequest.dispatchAt.getTime() > Date.now()) {
-    redirect(buildAssignErrorPath('Request is scheduled and not dispatchable yet'));
-  }
-  if (
-    deliveryRequest.overageBillingMode === 'INSTANT' &&
-    deliveryRequest.overageMiles > 0 &&
-    deliveryRequest.overageStatus !== 'PAID'
-  ) {
-    redirect(buildAssignErrorPath('Request overage payment is not settled yet'));
-  }
-  if (!driverProfile) {
-    redirect(buildAssignErrorPath('Driver not found'));
-  }
-  if (deliveryRequest.userId === driverProfile.userId) {
-    redirect(buildAssignErrorPath("You can't assign a driver to their own request."));
-  }
-
-  const activeRequest = await prisma.deliveryRequest.findFirst({
-    where: {
-      assignedDriverId: driverProfile.id,
-      status: { in: DRIVER_ACTIVE_REQUEST_STATUSES },
-      id: { not: id },
-    },
-    select: { id: true },
-  });
-  if (activeRequest) {
-    redirect(buildAssignErrorPath('Driver already has an active request'));
-  }
-
-  const assignmentChanged = deliveryRequest.assignedDriverId !== driverProfile.id;
-  const canKeepChatOpen = deliveryRequest.status !== 'DELIVERED' && deliveryRequest.status !== 'CANCELED';
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.deliveryRequest.update({
-        where: { id },
-        data: {
-          assignedDriverId: driverProfile.id,
-          status: deliveryRequest.status === 'REQUESTED' ? 'ASSIGNED' : undefined,
-          ...(canKeepChatOpen
-            ? {
-                chatEnabled: true,
-                chatClosedAt: null,
-              }
-            : {}),
-        },
-      });
-
-      if (assignmentChanged) {
-        await tx.driverAssignment.create({
-          data: {
-            deliveryRequestId: id,
-            driverId: driverProfile.id,
-          },
-        });
-      }
-
-      if (assignmentChanged && canKeepChatOpen) {
-        await createSystemRequestMessage(tx, {
-          deliveryRequestId: id,
-          senderUserId: actor.id,
-          senderRole: actor.role,
-          messageText: DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,
-        });
-      }
-    });
-  } catch (error) {
-    console.error('[assignDriverAction] Failed to assign driver:', error);
-    redirect(buildAssignErrorPath('Unable to assign this driver right now. Please try again.'));
-  }
-
-  revalidatePath('/admin/requests');
-  revalidatePath(`/admin/requests/${id}`);
-  redirect('/admin/requests');
 }
 
 export default async function AdminRequestsPage({

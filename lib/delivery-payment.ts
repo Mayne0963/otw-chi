@@ -1,9 +1,7 @@
-import { OverageBillingMode, Prisma, type PrismaClient } from '@prisma/client';
+import { deliveryCollectionActive } from './delivery-activation';
+import { OverageBillingMode } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
-import { OTW_ORDERABLE_SERVICE_TYPES } from '@/lib/allowed-service-types';
-
-const BASIC_PLAN_NAME = 'OTW BASIC';
 
 export const DELIVERY_PAYMENT_PURPOSE = 'delivery_fee' as const;
 
@@ -38,90 +36,25 @@ export function shouldRequireDeliveryFeePayment(params: {
   return params.deliveryFeePaid !== true;
 }
 
-async function ensureBasicMembership(
-  prisma: PrismaClient,
-  userId: string,
-): Promise<{ id: string; stripeCustomerId: string | null }> {
-  const existing = await prisma.membershipSubscription.findUnique({
-    where: { userId },
-    select: {
-      id: true,
-      stripeCustomerId: true,
-    },
-  });
-
-  if (existing) {
-    return existing;
-  }
-
-  const plan =
-    (await prisma.membershipPlan.findUnique({ where: { name: BASIC_PLAN_NAME } })) ??
-    (await prisma.membershipPlan.create({
-      data: {
-        name: BASIC_PLAN_NAME,
-        description: 'Best for food, groceries, and quick errands.',
-        monthlyServiceMiles: 60,
-        rolloverCapMiles: 0,
-        advanceDiscountMax: 0,
-        priorityLevel: 0,
-        markupFree: false,
-        cashAllowed: false,
-        peerToPeerAllowed: false,
-        allowedServiceTypes: [...OTW_ORDERABLE_SERVICE_TYPES],
-        overageBillingMode: OverageBillingMode.INSTANT,
-        overageRateCentsPerMile: 200,
-        overageMinimumCents: 500,
-        overageCreditLimitCents: 0,
-      },
-      select: { id: true },
-    }));
-
-  try {
-    const created = await prisma.membershipSubscription.create({
-      data: {
-        userId,
-        planId: plan.id,
-      },
-      select: {
-        id: true,
-        stripeCustomerId: true,
-      },
-    });
-
-    return created;
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      const recovered = await prisma.membershipSubscription.findUnique({
-        where: { userId },
-        select: {
-          id: true,
-          stripeCustomerId: true,
-        },
-      });
-      if (recovered) {
-        return recovered;
-      }
-    }
-
-    throw error;
-  }
-}
-
 export async function ensureDeliveryFeePaymentIntentForRequest(
   deliveryRequestId: string,
 ): Promise<DeliveryFeePaymentIntentResult> {
   const prisma = getPrisma();
-  const stripe = getStripe();
 
   const request = await prisma.deliveryRequest.findUnique({
     where: { id: deliveryRequestId },
     select: {
       id: true,
       userId: true,
+      serviceType: true,
+      otwTrueBenefitType: true,
       deliveryFeeCents: true,
       deliveryFeePaid: true,
       deliveryPaymentIntentId: true,
-      paymentRequired: true,
+      status: true,
+      deliveryCheckoutSessionId: true,
+      overageStatus: true,
+      overageCents: true,
       overageBillingMode: true,
       user: {
         select: {
@@ -146,7 +79,7 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
     ? Math.max(0, Math.round(Number(request.deliveryFeeCents)))
     : 0;
 
-  if (amountCents <= 0) {
+  if (amountCents < 50 || request.status === 'CANCELED' || request.deliveryCheckoutSessionId) {
     throw new Error('Delivery fee amount is invalid');
   }
 
@@ -165,76 +98,76 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
     };
   }
 
-  if (request.deliveryPaymentIntentId) {
-    try {
-      const existingIntent = await stripe.paymentIntents.retrieve(request.deliveryPaymentIntentId);
+  if (!deliveryCollectionActive(request)) throw new Error('Delivery payments are not active');
+  const stripe = getStripe();
 
-      if (existingIntent.status === 'succeeded') {
-        await prisma.deliveryRequest.update({
-          where: { id: request.id },
-          data: {
-            deliveryFeePaid: true,
-            paymentRequired: false,
-            deliveryPaymentIntentId: existingIntent.id,
-          },
-        });
+  const previous = request.deliveryPaymentIntentId;
+  if (previous) {
+    const intent = await stripe.paymentIntents.retrieve(previous);
+    if (
+      intent.id !== previous ||
+      intent.currency !== 'usd' ||
+      intent.amount !== amountCents ||
+      intent.metadata.deliveryRequestId !== request.id ||
+      intent.metadata.userId !== request.userId ||
+      intent.metadata.purpose !== DELIVERY_PAYMENT_PURPOSE
+    )
+      throw new Error('Delivery payment mismatch');
 
-        return {
-          alreadyPaid: true,
-          amountCents,
-          paymentIntentId: existingIntent.id,
-          clientSecret: null,
-        };
-      }
-
-      if (existingIntent.client_secret && existingIntent.amount === amountCents) {
-        if (!request.paymentRequired) {
-          await prisma.deliveryRequest.update({
-            where: { id: request.id },
-            data: {
-              paymentRequired: true,
-            },
-          });
-        }
-
-        return {
-          alreadyPaid: false,
-          amountCents,
-          paymentIntentId: existingIntent.id,
-          clientSecret: existingIntent.client_secret,
-        };
-      }
-    } catch (error) {
-      console.warn('[delivery-payment] Existing payment intent lookup failed', {
-        requestId: request.id,
-        paymentIntentId: request.deliveryPaymentIntentId,
-        error: error instanceof Error ? error.message : error,
+    if (intent.status === 'succeeded') {
+      if (intent.amount_received !== amountCents) throw new Error('Incorrect amount received');
+      const updated = await prisma.deliveryRequest.updateMany({
+        where: {
+          id: request.id,
+          deliveryPaymentIntentId: previous,
+          deliveryFeeCents: amountCents,
+          status: { not: 'CANCELED' },
+        },
+        data: {
+          deliveryFeePaid: true,
+          paymentRequired: request.overageCents > 0 && request.overageStatus !== 'PAID',
+        },
       });
+      if (!updated.count) throw new Error('Delivery payment changed');
+      return { alreadyPaid: true, amountCents, paymentIntentId: previous, clientSecret: null };
+    }
+    if (intent.status === 'processing') throw new Error('Payment awaiting reconciliation');
+    if (intent.status !== 'canceled') {
+      if (!intent.client_secret) throw new Error('Missing payment secret');
+      return {
+        alreadyPaid: false,
+        amountCents,
+        paymentIntentId: previous,
+        clientSecret: intent.client_secret,
+      };
     }
   }
 
-  const membership = await ensureBasicMembership(prisma, request.userId);
-  let stripeCustomerId = request.user.membership?.stripeCustomerId ?? membership.stripeCustomerId;
-
+  // A delivery purchase must not grant a paid membership.
+  let stripeCustomerId = request.user.membership?.stripeCustomerId;
   if (!stripeCustomerId) {
-    const customer = await stripe.customers.create({
-      email: request.user.email || undefined,
-      metadata: {
-        userId: request.userId,
-        neonAuthId: request.user.neonAuthId,
+    const customer = await stripe.customers.create(
+      {
+        email: request.user.email,
+        metadata: { userId: request.userId, neonAuthId: request.user.neonAuthId },
       },
+      { idempotencyKey: `delivery_customer:${request.userId}` },
+    );
+    const membership = await prisma.membershipSubscription.upsert({
+      where: { userId: request.userId },
+      update: {},
+      create: { userId: request.userId, stripeCustomerId: customer.id, status: 'INACTIVE' },
     });
-
-    stripeCustomerId = customer.id;
-
-    await prisma.membershipSubscription.update({
-      where: {
-        id: membership.id,
-      },
-      data: {
-        stripeCustomerId,
-      },
+    await prisma.membershipSubscription.updateMany({
+      where: { id: membership.id, stripeCustomerId: null },
+      data: { stripeCustomerId: customer.id },
     });
+    stripeCustomerId = (
+      await prisma.membershipSubscription.findUniqueOrThrow({
+        where: { id: membership.id },
+      })
+    ).stripeCustomerId;
+    if (!stripeCustomerId) throw new Error('Missing payment customer');
   }
 
   const paymentIntent = await stripe.paymentIntents.create(
@@ -252,7 +185,7 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
       },
     },
     {
-      idempotencyKey: `delivery_fee_request:${request.id}`,
+      idempotencyKey: `delivery_fee_request:${request.id}:${previous ?? 'first'}`,
     },
   );
 
@@ -260,8 +193,17 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
     throw new Error('Stripe did not return delivery payment client secret');
   }
 
-  await prisma.deliveryRequest.update({
-    where: { id: request.id },
+  const bound = await prisma.deliveryRequest.updateMany({
+    where: {
+      id: request.id,
+      userId: request.userId,
+      deliveryFeePaid: false,
+      deliveryFeeCents: amountCents,
+      deliveryCheckoutSessionId: null,
+      status: { not: 'CANCELED' },
+      overageBillingMode: request.overageBillingMode,
+      OR: [{ deliveryPaymentIntentId: previous }, { deliveryPaymentIntentId: paymentIntent.id }],
+    },
     data: {
       deliveryPaymentIntentId: paymentIntent.id,
       paymentRequired: true,
@@ -269,6 +211,7 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
     },
   });
 
+  if (!bound.count) throw new Error('Payment changed. Refresh the request.');
   return {
     alreadyPaid: false,
     amountCents,

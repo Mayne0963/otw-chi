@@ -1,3 +1,4 @@
+import { deliveryPaymentUnavailable } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getCurrentUser } from '@/lib/auth/roles';
@@ -10,10 +11,12 @@ import {
 export const runtime = 'nodejs';
 
 const createDeliveryIntentSchema = z.object({
-  deliveryRequestId: z.string().min(1),
-});
+  deliveryRequestId: z.string().trim().min(1),
+}).strict();
 
 export async function POST(req: Request) {
+  const unavailable = deliveryPaymentUnavailable();
+  if (unavailable) return unavailable;
   try {
     const user = await getCurrentUser();
 
@@ -39,10 +42,14 @@ export async function POST(req: Request) {
       where: { id: parsed.data.deliveryRequestId },
       select: {
         id: true,
+        status: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
         userId: true,
         deliveryFeeCents: true,
         deliveryFeePaid: true,
         deliveryPaymentIntentId: true,
+        deliveryCheckoutSessionId: true,
         paymentRequired: true,
         overageBillingMode: true,
       },
@@ -59,6 +66,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    if (request.status === 'CANCELED') {
+      return NextResponse.json({ error: 'Request canceled' }, { status: 409 });
+    }
+
     if (request.deliveryFeePaid) {
       return NextResponse.json({
         alreadyPaid: true,
@@ -66,16 +77,22 @@ export async function POST(req: Request) {
       });
     }
 
+    const inactiveProgram = deliveryPaymentUnavailable(request);
+    if (inactiveProgram) return inactiveProgram;
+
     const amountCents = Number.isFinite(request.deliveryFeeCents)
       ? Math.max(0, Math.round(Number(request.deliveryFeeCents)))
       : 0;
 
-    if (amountCents <= 0) {
+    if (amountCents < 50) {
       return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
     }
 
+    if (request.deliveryCheckoutSessionId) {
+      return NextResponse.json({ error: 'Continue the existing delivery checkout.' }, { status: 409 });
+    }
+
     const requiresPayment =
-      request.paymentRequired ||
       shouldRequireDeliveryFeePayment({
         deliveryFeeCents: request.deliveryFeeCents,
         deliveryFeePaid: request.deliveryFeePaid,
@@ -99,15 +116,7 @@ export async function POST(req: Request) {
       paymentIntentId: paymentIntent.paymentIntentId,
       amountCents: paymentIntent.amountCents,
     });
-  } catch (error) {
-    console.error('[CREATE_DELIVERY_PAYMENT_INTENT_ERROR]', error);
-    const message = error instanceof Error ? error.message : 'Unknown Stripe error';
-    return NextResponse.json(
-      {
-        error: 'Stripe error',
-        details: message,
-      },
-      { status: 500 },
-    );
+  } catch {
+    return NextResponse.json({ error: 'Unable to initialize payment. Please retry.' }, { status: 502 });
   }
 }

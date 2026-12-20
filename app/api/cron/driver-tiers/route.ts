@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { DriverTier, Prisma } from '@prisma/client';
-
-const CRON_SECRET = process.env.CRON_SECRET;
+import { lockDriverProfile } from '@/lib/driver-assignment';
 
 interface DriverPerformanceMetrics {
   avgRatingRolling: number;
@@ -62,81 +61,69 @@ function getMetrics(rawMetrics: unknown): DriverPerformanceMetrics {
 }
 
 export async function GET(req: Request) {
-  if (!CRON_SECRET) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) {
     return new NextResponse('Cron secret not configured', { status: 500 });
   }
 
   const authHeader = req.headers.get('authorization');
-  if (authHeader !== `Bearer ${CRON_SECRET}`) {
+  if (authHeader !== `Bearer ${cronSecret}`) {
     return new NextResponse('Unauthorized', { status: 401 });
   }
 
   try {
-    const drivers = await prisma.driverProfile.findMany({
-      select: { id: true, tierLevel: true, performanceMetrics: true },
-    });
-    const batchSize = 200;
+    const drivers = await prisma.driverProfile.findMany({ select: { id: true } });
     let updated = 0;
 
-    for (let i = 0; i < drivers.length; i += batchSize) {
-      const batch = drivers.slice(i, i + batchSize);
-      const updates = [];
+    // Keep each transaction short and bound concurrent database connections.
+    const concurrency = 5;
+    for (let i = 0; i < drivers.length; i += concurrency) {
+      const changes = await Promise.all(drivers.slice(i, i + concurrency).map(({ id }) =>
+        prisma.$transaction(async (tx) => {
+          if (!(await lockDriverProfile(tx, id))) return false;
+          const driver = await tx.driverProfile.findUniqueOrThrow({
+            where: { id }, select: { tierLevel: true, performanceMetrics: true },
+          });
+          const metrics = getMetrics(driver.performanceMetrics);
 
-      for (const driver of batch) {
-        const metrics = getMetrics(driver.performanceMetrics);
+          const ratingScore = Math.max(0, Math.min(1, metrics.avgRatingRolling / 5));
+          const onTimeScore = metrics.onTimeRateRolling;
+          const completionQuality = Math.max(0, Math.min(1,
+            1 - metrics.cancelRateRolling - Math.min(1, metrics.flagsCount / 10),
+          ));
+          const score = (ratingScore * 0.5 + onTimeScore * 0.3 + completionQuality * 0.2) * 100;
 
-        const ratingScore = Math.max(0, Math.min(1, (metrics.avgRatingRolling || 0) / 5));
-        const onTimeScore = Math.max(0, Math.min(1, metrics.onTimeRateRolling || 0));
-        const completionQuality = Math.max(
-          0,
-          Math.min(1, 1 - (metrics.cancelRateRolling || 0) - Math.min(1, (metrics.flagsCount || 0) / 10))
-        );
-        const score = (ratingScore * 0.5 + onTimeScore * 0.3 + completionQuality * 0.2) * 100;
-
-        let newTier = driver.tierLevel;
-
-        if (driver.tierLevel !== DriverTier.CONCIERGE) {
-          if (
-            metrics.completedJobs >= 150 &&
-            metrics.avgRatingRolling >= 4.9 &&
-            metrics.onTimeRateRolling >= 0.95
-          ) {
-            newTier = DriverTier.ELITE;
-          } else if (
-            metrics.completedJobs >= 50 &&
-            metrics.avgRatingRolling >= 4.8 &&
-            metrics.onTimeRateRolling >= 0.9
-          ) {
-            newTier = DriverTier.STANDARD;
-          } else {
-            newTier = DriverTier.PROBATION;
+          let tierLevel = driver.tierLevel;
+          if (tierLevel !== DriverTier.CONCIERGE) {
+            if (metrics.completedJobs >= 150 && metrics.avgRatingRolling >= 4.9 && onTimeScore >= 0.95) {
+              tierLevel = DriverTier.ELITE;
+            } else if (metrics.completedJobs >= 50 && metrics.avgRatingRolling >= 4.8 && onTimeScore >= 0.9) {
+              tierLevel = DriverTier.STANDARD;
+            } else {
+              tierLevel = DriverTier.PROBATION;
+            }
           }
-        }
 
-        const config = TIER_CONFIG[newTier];
-
-        updates.push(
-          prisma.driverProfile.update({
-            where: { id: driver.id },
+          const previous = driver.performanceMetrics;
+          const preservedMetrics = previous && typeof previous === 'object' && !Array.isArray(previous)
+            ? previous : {};
+          await tx.driverProfile.update({
+            where: { id },
             data: {
-              tierLevel: newTier,
-              hourlyRateCents: config.hourlyRateCents,
-              bonusEnabled: config.bonusEnabled,
-              bonus5StarCents: config.bonus5StarCents,
+              tierLevel,
+              ...TIER_CONFIG[tierLevel],
               performanceMetrics: {
+                ...preservedMetrics,
                 ...metrics,
                 performanceScore: score,
                 lastEvaluatedAt: new Date().toISOString(),
-              } as Prisma.JsonObject,
+              },
             },
-          })
-        );
-      }
-
-      if (updates.length > 0) {
-        await prisma.$transaction(updates);
-        updated += updates.length;
-      }
+          });
+          return true;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }),
+      ));
+      updated += changes.filter(Boolean).length;
     }
 
     return NextResponse.json({

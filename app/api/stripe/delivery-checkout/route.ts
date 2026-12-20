@@ -1,34 +1,26 @@
-import { NextResponse } from "next/server";
-import type Stripe from "stripe";
-import { OverageBillingMode, OverageStatus } from "@prisma/client";
-import { extractNeonAuthEmail, extractNeonAuthUserId, getNeonSession } from "@/lib/auth/server";
-import { getStripe } from "@/lib/stripe";
-import { getPrisma } from "@/lib/db";
-import { ADMIN_FREE_COUPON_CODE, isAdminFreeCoupon } from "@/lib/admin-discount";
-import { validatePromoCode, calculateDiscount, redeemPromoCode } from "@/lib/promo-code";
-import { shouldRequireDeliveryFeePayment } from "@/lib/delivery-payment";
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { billingOrigin } from '@/lib/membership-checkout';
+import { deliveryPaymentUnavailable } from '@/lib/delivery-activation';
+import { Prisma } from '@prisma/client';
+import { NextResponse } from 'next/server';
+import type Stripe from 'stripe';
+import { OverageBillingMode, OverageStatus } from '@prisma/client';
+import { extractNeonAuthEmail, extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
+import { getStripe } from '@/lib/stripe';
+import { getPrisma } from '@/lib/db';
+import { ADMIN_FREE_COUPON_CODE, isAdminFreeCoupon } from '@/lib/admin-discount';
+import { validatePromoCode, calculateDiscount, redeemPromoCode } from '@/lib/promo-code';
+import { shouldRequireDeliveryFeePayment } from '@/lib/delivery-payment';
 
-export const runtime = "nodejs";
+export const runtime = 'nodejs';
 
-function resolveRequestOrigin(req: Request): string | null {
-  const origin = req.headers.get("origin");
-  if (origin) return origin;
-
-  const forwardedHost = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!forwardedHost) return null;
-
-  const forwardedProto = req.headers.get("x-forwarded-proto");
-  const proto = forwardedProto === "http" ? "http" : "https";
-  return `${proto}://${forwardedHost}`;
-}
-
-function readString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readInteger(value: unknown): number | undefined {
-  return Number.isInteger(value) ? Number(value) : undefined;
-}
+const checkoutInput = z
+  .object({
+    deliveryRequestId: z.string().trim().min(1),
+    couponCode: z.string().trim().max(128).optional(),
+  })
+  .strict();
 
 function hasOutstandingInstantOverage(request: {
   overageBillingMode: OverageBillingMode | null;
@@ -49,150 +41,95 @@ function hasOutstandingInstantOverage(request: {
 }
 
 export async function POST(req: Request) {
+  const unavailable = deliveryPaymentUnavailable();
+  if (unavailable) return unavailable;
   try {
     const neonSession = await getNeonSession();
     const userId = extractNeonAuthUserId(neonSession);
     const userEmail = extractNeonAuthEmail(neonSession);
 
     if (!userId || !userEmail) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const prisma = getPrisma();
     const dbUser = await prisma.user.findUnique({ where: { neonAuthId: userId } });
     if (!dbUser) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body) {
-      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    const parsed = checkoutInput.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+    const { deliveryRequestId, couponCode: requestedCouponCode } = parsed.data;
+    const deliveryRequest = await prisma.deliveryRequest.findUnique({
+      where: { id: deliveryRequestId },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        serviceType: true,
+        otwTrueBenefitType: true,
+        deliveryFeeCents: true,
+        deliveryFeePaid: true,
+        deliveryPaymentIntentId: true,
+        deliveryCheckoutSessionId: true,
+        overageBillingMode: true,
+        overageStatus: true,
+        overageMiles: true,
+        overageCents: true,
+      },
+    });
+    if (!deliveryRequest) return NextResponse.json({ error: 'Request not found' }, { status: 404 });
+    if (deliveryRequest.userId !== dbUser.id && dbUser.role !== 'ADMIN') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-
-    const deliveryRequestId = readString(body.deliveryRequestId);
-    const requestedCouponCode = readString(body.couponCode);
-    const successPath = readString(body.successPath);
-    const cancelPath = readString(body.cancelPath);
-
-    let deliveryRequest:
-      | {
-          id: string;
-          userId: string;
-          deliveryFeeCents: number | null;
-          deliveryFeePaid: boolean;
-          paymentRequired: boolean;
-          overageBillingMode: OverageBillingMode | null;
-          overageStatus: OverageStatus;
-          overageMiles: number;
-          overageCents: number | null;
-        }
-      | null = null;
-
-    let deliveryFeeCents = readInteger(body.deliveryFeeCents);
-    let subtotalCents = readInteger(body.subtotalCents);
-    let tipCents = readInteger(body.tipCents) ?? 0;
-
-    if (deliveryRequestId) {
-      deliveryRequest = await prisma.deliveryRequest.findUnique({
-        where: { id: deliveryRequestId },
-        select: {
-          id: true,
-          userId: true,
-          deliveryFeeCents: true,
-          deliveryFeePaid: true,
-          paymentRequired: true,
-          overageBillingMode: true,
-          overageStatus: true,
-          overageMiles: true,
-          overageCents: true,
-        },
-      });
-
-      if (!deliveryRequest) {
-        return NextResponse.json({ error: "Request not found" }, { status: 404 });
-      }
-
-      const isOwner = deliveryRequest.userId === dbUser.id;
-      const isAdmin = dbUser.role === "ADMIN";
-      if (!isOwner && !isAdmin) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-
-      if (deliveryRequest.deliveryFeePaid) {
-        return NextResponse.json({
-          alreadyPaid: true,
-          url: `${resolveRequestOrigin(req) || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/requests/${deliveryRequest.id}`,
-        });
-      }
-
-      const requiresPayment =
-        deliveryRequest.paymentRequired ||
-        shouldRequireDeliveryFeePayment({
-          deliveryFeeCents: deliveryRequest.deliveryFeeCents,
-          deliveryFeePaid: deliveryRequest.deliveryFeePaid,
-          billingMode: deliveryRequest.overageBillingMode,
-        });
-
-      if (!requiresPayment) {
-        return NextResponse.json(
-          { error: "Delivery fee payment is not required for this request" },
-          { status: 409 },
-        );
-      }
-
-      deliveryFeeCents = Number.isFinite(deliveryRequest.deliveryFeeCents)
-        ? Math.max(0, Math.round(Number(deliveryRequest.deliveryFeeCents)))
-        : 0;
-      subtotalCents = 0;
-      tipCents = 0;
+    const appUrl = billingOrigin();
+    const requestUrl = appUrl + '/requests/' + encodeURIComponent(deliveryRequestId);
+    if (deliveryRequest.deliveryFeePaid) {
+      return NextResponse.json({ alreadyPaid: true, url: requestUrl });
     }
+    const inactiveProgram = deliveryPaymentUnavailable(deliveryRequest);
+    if (inactiveProgram) return inactiveProgram;
 
-    if (typeof deliveryFeeCents !== "number" || !Number.isInteger(deliveryFeeCents) || deliveryFeeCents <= 0) {
-      return NextResponse.json({ error: "Invalid delivery fee" }, { status: 400 });
+    const baseTotal = deliveryRequest.deliveryFeeCents;
+    if (
+      deliveryRequest.status === 'CANCELED' ||
+      !baseTotal ||
+      !shouldRequireDeliveryFeePayment({
+        deliveryFeeCents: baseTotal,
+        deliveryFeePaid: false,
+        billingMode: deliveryRequest.overageBillingMode,
+      })
+    ) {
+      return NextResponse.json({ error: 'No delivery fee is payable' }, { status: 409 });
     }
-    if (typeof subtotalCents !== "number" || !Number.isInteger(subtotalCents) || subtotalCents < 0) {
-      return NextResponse.json({ error: "Invalid subtotal" }, { status: 400 });
+    if (deliveryRequest.deliveryPaymentIntentId) {
+      return NextResponse.json({ error: 'A card payment is already in progress.' }, { status: 409 });
     }
-    if (!Number.isInteger(tipCents) || tipCents < 0) {
-      return NextResponse.json({ error: "Invalid tip" }, { status: 400 });
-    }
-
-    const checkedDeliveryFeeCents = deliveryFeeCents as number;
-    const checkedSubtotalCents = subtotalCents as number;
-    const checkedTipCents = tipCents;
-
     const stripe = getStripe();
-    const appUrl = resolveRequestOrigin(req) || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-
-    const baseTotal = checkedDeliveryFeeCents + checkedSubtotalCents + checkedTipCents;
-    if (baseTotal <= 0) {
-      return NextResponse.json({ error: "Invalid total" }, { status: 400 });
-    }
-
     let discountCents = 0;
     let resolvedCouponCode: string | undefined;
     let stripeDiscounts: Array<{ promotion_code: string }> | undefined;
-    let couponSource: "internal" | "stripe" | "" = "";
+    let couponSource: 'internal' | 'stripe' | '' = '';
     let promoCodeId: string | undefined;
 
     if (requestedCouponCode) {
       // 1. Check Legacy Admin Coupon
       if (isAdminFreeCoupon(requestedCouponCode)) {
-        if (dbUser.role !== "ADMIN") {
-           return NextResponse.json({ error: "Forbidden: Admin coupon used by non-admin" }, { status: 403 });
+        if (dbUser.role !== 'ADMIN') {
+          return NextResponse.json({ error: 'Forbidden: Admin coupon used by non-admin' }, { status: 403 });
         }
         discountCents = baseTotal; // 100% off total
         resolvedCouponCode = ADMIN_FREE_COUPON_CODE;
-        couponSource = "internal";
+        couponSource = 'internal';
       } else {
         // 2. Check Database Promo Code
         const validation = await validatePromoCode(requestedCouponCode, dbUser.id, prisma);
         if (validation.valid) {
-          const discountableCents = deliveryRequest ? baseTotal : checkedSubtotalCents;
-          discountCents = calculateDiscount(discountableCents, validation.promoCode);
+          discountCents = calculateDiscount(baseTotal, validation.promoCode);
           resolvedCouponCode = validation.promoCode.code;
           promoCodeId = validation.promoCode.id;
-          couponSource = "internal";
+          couponSource = 'internal';
         } else {
           // 3. Fallback to Stripe Promotion Codes so dashboard coupon entry
           // can accept Stripe-native codes consistently.
@@ -203,8 +140,7 @@ export async function POST(req: Request) {
           });
 
           const matchedPromotionCode = stripePromotionCodes.data.find(
-            (promotionCode) =>
-              promotionCode.code.toUpperCase() === requestedCouponCode.toUpperCase(),
+            (promotionCode) => promotionCode.code.toUpperCase() === requestedCouponCode.toUpperCase(),
           );
 
           if (!matchedPromotionCode) {
@@ -213,143 +149,146 @@ export async function POST(req: Request) {
 
           resolvedCouponCode = matchedPromotionCode.code;
           stripeDiscounts = [{ promotion_code: matchedPromotionCode.id }];
-          couponSource = "stripe";
+          couponSource = 'stripe';
         }
       }
     }
 
-    const finalTotal = Math.max(0, baseTotal - discountCents);
-    
-    // Handle 100% discount - no payment needed, bypass Stripe
-    if (finalTotal === 0) {
-      console.warn("[STRIPE_DELIVERY_CHECKOUT] 100% discount applied, bypassing Stripe");
-      
-      // If it's a DB promo code, redeem it now
-      if (promoCodeId) {
-        try {
-          await redeemPromoCode(promoCodeId, dbUser.id, deliveryRequestId || null, prisma);
-        } catch (err) {
-          console.error("Failed to redeem promo code for free order:", err);
-          return NextResponse.json({ error: "Failed to process promo code redemption" }, { status: 500 });
-        }
-      }
+    if (discountCents < 0 || discountCents > baseTotal) {
+      return NextResponse.json({ error: 'Invalid discount' }, { status: 409 });
+    }
+    const finalTotal = baseTotal - discountCents;
+    if (finalTotal > 0 && finalTotal < 50) {
+      return NextResponse.json({ error: 'Total must be at least $0.50' }, { status: 400 });
+    }
 
-      if (deliveryRequest) {
-        await prisma.deliveryRequest.update({
-          where: { id: deliveryRequest.id },
-          data: {
-            deliveryFeePaid: true,
-            paymentRequired: hasOutstandingInstantOverage(deliveryRequest),
-            couponCode: resolvedCouponCode ?? null,
-            discountCents,
-          },
+    const previous = deliveryRequest.deliveryCheckoutSessionId;
+    if (previous) {
+      const current = await stripe.checkout.sessions.retrieve(previous);
+      if (current.status === 'complete') {
+        return NextResponse.json({
+          url: requestUrl + '?checkout=success&session_id=' + encodeURIComponent(previous),
         });
       }
+      if (current.status === 'open') {
+        if (
+          current.metadata?.userId !== dbUser.id ||
+          current.metadata.deliveryRequestId !== deliveryRequestId
+        ) {
+          return NextResponse.json({ error: 'Another checkout is in progress.' }, { status: 409 });
+        }
+        if (
+          current.url &&
+          current.metadata.deliveryFeeCents === String(baseTotal) &&
+          current.metadata.couponCode === (resolvedCouponCode ?? '') &&
+          current.metadata.discountCents === String(discountCents)
+        ) {
+          return NextResponse.json({ url: current.url });
+        }
+        const expired = await stripe.checkout.sessions.expire(previous);
+        if (expired.status !== 'expired') throw new Error('Checkout still active');
+      } else if (current.status !== 'expired') throw new Error('Unknown checkout status');
+    }
 
-      return NextResponse.json({ 
-        url: deliveryRequest
-          ? `${appUrl}${successPath || `/requests/${deliveryRequest.id}?checkout=success&free=true`}`
-          : `${appUrl}${successPath || "/order?checkout=success&free=true"}`,
+    const payable = {
+      id: deliveryRequestId,
+      userId: deliveryRequest.userId,
+      deliveryFeeCents: baseTotal,
+      deliveryFeePaid: false,
+      deliveryPaymentIntentId: null,
+      status: deliveryRequest.status,
+      overageBillingMode: deliveryRequest.overageBillingMode,
+    };
+    if (finalTotal === 0) {
+      const settled = await prisma.$transaction(
+        async (tx) => {
+          const updated = await tx.deliveryRequest.updateMany({
+            where: {
+              ...payable,
+              deliveryCheckoutSessionId: previous,
+              overageStatus: deliveryRequest.overageStatus,
+            },
+            data: {
+              deliveryFeePaid: true,
+              deliveryCheckoutSessionId: null,
+              paymentRequired: hasOutstandingInstantOverage(deliveryRequest),
+              couponCode: resolvedCouponCode,
+              discountCents,
+            },
+          });
+          if (!updated.count) return false;
+          if (promoCodeId) await redeemPromoCode(promoCodeId, dbUser.id, deliveryRequestId, tx);
+          return true;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+      if (!settled)
+        return NextResponse.json({ error: 'Payment changed. Refresh the request.' }, { status: 409 });
+      return NextResponse.json({
+        url: requestUrl + '?checkout=success&free=true',
         free: true,
         couponCode: resolvedCouponCode,
         discountCents,
-        metadata: {
-          neonAuthUserId: userId,
-          userId: dbUser.id,
-          purpose: "order_payment",
-          deliveryFeeCents: String(checkedDeliveryFeeCents),
-          subtotalCents: String(checkedSubtotalCents),
-          tipCents: String(checkedTipCents),
-          couponCode: resolvedCouponCode ?? "",
-          discountCents: String(discountCents),
-          couponSource,
-          free: "true",
-          promoCodeId: promoCodeId ?? "",
-          deliveryRequestId: deliveryRequest?.id ?? deliveryRequestId ?? ""
-        }
       });
     }
-    
-    // Stripe requires minimum $0.50 for payment sessions
-    if (finalTotal < 50) {
-      return NextResponse.json({ error: "Total must be at least $0.50" }, { status: 400 });
-    }
 
-    const customerEmail = userEmail;
-    const sessionParams: Stripe.Checkout.SessionCreateParams = {
-      mode: "payment",
+    const metadata = {
+      neonAuthUserId: userId,
+      userId: dbUser.id,
+      purpose: 'order_payment',
+      deliveryRequestId,
+      deliveryFeeCents: String(baseTotal),
+      subtotalCents: '0',
+      tipCents: '0',
+      couponCode: resolvedCouponCode ?? '',
+      discountCents: String(discountCents),
+      couponSource,
+      promoCodeId: promoCodeId ?? '',
+    };
+    const params: Stripe.Checkout.SessionCreateParams = {
+      mode: 'payment',
+      customer_email: userEmail,
+      customer_creation: 'always',
       ...(!resolvedCouponCode ? { allow_promotion_codes: true } : {}),
       ...(stripeDiscounts ? { discounts: stripeDiscounts } : {}),
-      ...(deliveryRequest ? { client_reference_id: deliveryRequest.id } : {}),
-      payment_intent_data: {
-        setup_future_usage: "off_session",
-        metadata: {
-          neonAuthUserId: userId,
-          userId: dbUser.id,
-          purpose: "order_payment",
-          deliveryFeeCents: String(checkedDeliveryFeeCents),
-          subtotalCents: String(checkedSubtotalCents),
-          tipCents: String(checkedTipCents),
-          couponCode: resolvedCouponCode ?? "",
-          discountCents: String(discountCents),
-          couponSource,
-          promoCodeId: promoCodeId ?? "",
-          deliveryRequestId: deliveryRequest?.id ?? deliveryRequestId ?? ""
-        },
-      },
+      client_reference_id: deliveryRequestId,
+      metadata,
+      payment_intent_data: { setup_future_usage: 'off_session', metadata },
       line_items: [
         {
           price_data: {
-            currency: "usd",
-            product_data: {
-              name: "OTW Order Total",
-            },
+            currency: 'usd',
+            product_data: { name: 'OTW Delivery Fee' },
             unit_amount: finalTotal,
           },
           quantity: 1,
         },
       ],
-      metadata: {
-        neonAuthUserId: userId,
-        userId: dbUser.id,
-        purpose: "order_payment",
-        deliveryFeeCents: String(checkedDeliveryFeeCents),
-        subtotalCents: String(checkedSubtotalCents),
-        tipCents: String(checkedTipCents),
-        couponCode: resolvedCouponCode ?? "",
-        discountCents: String(discountCents),
-        couponSource,
-        promoCodeId: promoCodeId ?? "",
-        deliveryRequestId: deliveryRequest?.id ?? deliveryRequestId ?? ""
-      },
-      success_url: deliveryRequest
-        ? `${appUrl}${successPath || `/requests/${deliveryRequest.id}?checkout=success&session_id={CHECKOUT_SESSION_ID}`}`
-        : `${appUrl}${successPath || "/order?checkout=success&session_id={CHECKOUT_SESSION_ID}"}`,
-      cancel_url: deliveryRequest
-        ? `${appUrl}${cancelPath || `/pay/${deliveryRequest.id}?checkout=cancel`}`
-        : `${appUrl}${cancelPath || "/order?checkout=cancel"}`,
+      success_url: requestUrl + '?checkout=success&session_id={CHECKOUT_SESSION_ID}',
+      cancel_url: appUrl + '/pay/' + encodeURIComponent(deliveryRequestId) + '?checkout=cancel',
     };
-
-    if (customerEmail) {
-      sessionParams.customer_email = customerEmail;
-      sessionParams.customer_creation = "always";
-    }
-
-    const session = await stripe.checkout.sessions.create(sessionParams);
-
-    if (deliveryRequest) {
-      await prisma.deliveryRequest.update({
-        where: { id: deliveryRequest.id },
-        data: {
-          deliveryCheckoutSessionId: session.id,
-        },
-      });
-    }
-
+    const key = createHash('sha256')
+      .update(JSON.stringify([previous, params]))
+      .digest('hex');
+    const session = await stripe.checkout.sessions.create(params, {
+      idempotencyKey: 'delivery_checkout:' + key,
+    });
+    if (!session.url) throw new Error('Missing checkout URL');
+    // Only disclose a checkout after it wins the race against other settlement methods.
+    const bound = await prisma.deliveryRequest.updateMany({
+      where: {
+        ...payable,
+        OR: [{ deliveryCheckoutSessionId: previous }, { deliveryCheckoutSessionId: session.id }],
+      },
+      data: { deliveryCheckoutSessionId: session.id },
+    });
+    if (!bound.count)
+      return NextResponse.json({ error: 'Payment changed. Refresh the request.' }, { status: 409 });
     return NextResponse.json({ url: session.url });
   } catch (error) {
-    console.error("[STRIPE_DELIVERY_CHECKOUT]", error);
-    const message = error instanceof Error ? error.message : "Internal Error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2034', 'P2002'].includes(error.code)) {
+      return NextResponse.json({ error: 'Payment changed. Refresh the request.' }, { status: 409 });
+    }
+    return NextResponse.json({ error: 'Unable to start checkout. Please retry.' }, { status: 502 });
   }
 }

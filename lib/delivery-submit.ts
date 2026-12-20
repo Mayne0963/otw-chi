@@ -1,4 +1,14 @@
+import { assertScheduledBookingCapacity } from './scheduled-booking-capacity';
+import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
+import { closeRequestChat } from './request-chat';
+import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
+import { prismaTransactionErrorCode } from './prisma-transaction-error';
+import { claimRecurringBookingOccurrence } from './recurring-booking';
+import { checkBooking, BookingConflict } from './booking-replay';
+import { bookingLocations, type BookingRoad } from './booking-route';
+import type { calculatePriceBreakdownCents } from './pricing';
 import { prisma } from './db';
+import { releaseCardAttempt } from './release-card-attempt';
 import { getStripe } from './stripe';
 import { calculateServiceMiles } from './service-miles';
 import { isServiceTypeAllowedForPlan } from './service-miles-access';
@@ -8,11 +18,7 @@ import { getMembershipPlanPerks } from './membership-perks';
 import { computeOverage } from './overage';
 import { addLineItem, getPeriodKey, recomputePeriodTotal, upsertPeriod } from './overage-invoice';
 import { consumeOtwTrueBenefit, isOtwTrueBenefitType } from './otw-true';
-import {
-  buildRequestRouteSnapshot,
-  getChargeableStopCount,
-  type RequestRouteStopInput,
-} from './request-stops';
+import { getChargeableStopCount } from './request-stops';
 import {
   Prisma,
   DeliveryRequestStatus,
@@ -21,33 +27,40 @@ import {
   ServiceMilesTransactionType,
   type DeliveryRequest,
   type ServiceType,
+  type Role,
 } from '@prisma/client';
 
 export interface SubmitDeliveryRequestInput {
   userId: string;
   serviceType: ServiceType;
-  pickupAddress: string;
-  dropoffAddress: string;
-  pickupLocation?: RequestRouteStopInput | null;
-  dropoffLocation?: RequestRouteStopInput | null;
-  intermediateStops?: RequestRouteStopInput[];
   notes?: string;
   scheduledStart: Date;
   scheduledFor?: Date | null;
   isScheduled?: boolean;
   scheduleWindowMinutes?: number;
-  travelMinutes: number;
+  road: BookingRoad;
+  quotedPlan?: { id: string; version: string };
+  tariff?: ReturnType<typeof calculatePriceBreakdownCents>;
   quotedAt?: Date;
   waitMinutes?: number;
   sitAndWait?: boolean;
-  numberOfStops?: number;
   returnOrExchange?: boolean;
   cashHandling?: boolean;
   peakHours?: boolean;
   prioritySlot?: boolean;
   preferredDriverId?: string;
   lockToPreferred?: boolean;
-  idempotencyKey?: string;
+  idempotencyKey: string;
+  fingerprint?: string;
+  recurringOccurrence?: { id: string; addresses: string[] };
+  instructions?: Pick<
+    DeliveryRequest,
+    | 'orderReference'
+    | 'pickupInstructions'
+    | 'dropoffInstructions'
+    | 'pickupCodeType'
+    | 'pickupCodeText'
+  >;
   payWithMiles?: boolean;
   overageBillingModeOverride?: OverageBillingMode;
 
@@ -70,6 +83,7 @@ export interface SubmitDeliveryRequestInput {
 
 export interface SubmitDeliveryRequestResult {
   request: DeliveryRequest;
+  replayed: boolean;
   paymentRequired: boolean;
   overageMiles: number;
   overageCents: number;
@@ -109,6 +123,7 @@ export async function ensureOveragePaymentIntentForRequest(
   }
 
   if (
+    request.status === 'CANCELED' || request.overageStatus === OverageStatus.PAID ||
     request.overageBillingMode !== OverageBillingMode.INSTANT ||
     request.overageMiles <= 0 ||
     request.overageCents <= 0
@@ -116,11 +131,20 @@ export async function ensureOveragePaymentIntentForRequest(
     throw new Error('Request is not eligible for instant overage payment');
   }
 
+  if (!deliveryCollectionActive(request)) throw new Error('Delivery payments are not active');
   const stripe = getStripe();
 
   if (request.overagePaymentIntentId) {
     const existingIntent = await stripe.paymentIntents.retrieve(request.overagePaymentIntentId);
-    if (existingIntent.client_secret) {
+    if (existingIntent.status === 'processing' || existingIntent.status === 'succeeded') {
+      throw new Error('Overage payment awaiting reconciliation');
+    }
+    if (existingIntent.status !== 'canceled') {
+      if (!existingIntent.client_secret || existingIntent.amount !== request.overageCents ||
+          existingIntent.currency !== 'usd' || existingIntent.metadata.deliveryRequestId !== request.id ||
+          existingIntent.metadata.userId !== request.userId || existingIntent.metadata.purpose !== 'overage_payment') {
+        throw new Error('Overage payment mismatch');
+      }
       return {
         paymentIntentId: existingIntent.id,
         clientSecret: existingIntent.client_secret,
@@ -141,7 +165,7 @@ export async function ensureOveragePaymentIntentForRequest(
         userId: request.userId,
         neonAuthId: request.user.neonAuthId,
       },
-    });
+    }, { idempotencyKey: `delivery_customer:${request.userId}` });
 
     stripeCustomerId = customer.id;
     await prisma.membershipSubscription.update({
@@ -165,7 +189,7 @@ export async function ensureOveragePaymentIntentForRequest(
       },
     },
     {
-      idempotencyKey: `overage_request:${request.id}`,
+      idempotencyKey: `overage_request:${request.id}:${request.overagePaymentIntentId ?? "first"}`,
     }
   );
 
@@ -173,12 +197,15 @@ export async function ensureOveragePaymentIntentForRequest(
     throw new Error('Stripe did not return overage client secret');
   }
 
-  await prisma.deliveryRequest.update({
-    where: { id: request.id },
-    data: {
-      overagePaymentIntentId: paymentIntent.id,
+  const bound = await prisma.deliveryRequest.updateMany({
+    where: {
+      id: request.id, status: { not: 'CANCELED' }, overageStatus: { not: OverageStatus.PAID },
+      overageBillingMode: OverageBillingMode.INSTANT, overageCents: request.overageCents,
+      OR: [{ overagePaymentIntentId: request.overagePaymentIntentId }, { overagePaymentIntentId: paymentIntent.id }],
     },
+    data: { overagePaymentIntentId: paymentIntent.id },
   });
+  if (!bound.count) throw new Error('Overage payment changed');
 
   return {
     paymentIntentId: paymentIntent.id,
@@ -187,9 +214,13 @@ export async function ensureOveragePaymentIntentForRequest(
 }
 
 export async function submitDeliveryRequest(
-  input: SubmitDeliveryRequestInput
+  input: SubmitDeliveryRequestInput,
 ): Promise<SubmitDeliveryRequestResult> {
-  const { userId, serviceType, travelMinutes, scheduledStart, payWithMiles = true } = input;
+  const { userId, serviceType, scheduledStart, payWithMiles = true } = input;
+  if (!deliveryOperationsActive() || !deliveryProgramActive(serviceType, input.otwTrueBenefitType)) {
+    throw new Error('Operational booking unavailable for this service');
+  }
+
 
   const hasScheduledFor =
     input.scheduledFor instanceof Date && !Number.isNaN(input.scheduledFor.getTime());
@@ -201,8 +232,18 @@ export async function submitDeliveryRequest(
     ? new Date(scheduledFor.getTime() - DEFAULT_DISPATCH_LEAD_MINUTES * 60 * 1000)
     : null;
 
-  const txResult = await prisma.$transaction(
+  const book = () => prisma.$transaction(
     async (tx) => {
+      if (input.idempotencyKey) {
+        const existing = await tx.deliveryRequest.findUnique({
+          where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+        });
+        if (existing) return checkBooking(existing, input.fingerprint);
+      }
+      if (input.recurringOccurrence && !(await claimRecurringBookingOccurrence(tx, {
+        ...input.recurringOccurrence, userId, serviceType, scheduledAt: scheduledFor,
+      }))) throw new BookingConflict();
+
       const user = await tx.user.findUnique({
         where: { id: userId },
         include: {
@@ -216,26 +257,35 @@ export async function submitDeliveryRequest(
       });
 
       if (!user) throw new Error('User not found');
-      if (!user.membership || user.membership.status !== 'ACTIVE') {
+      if (
+        !user.membership ||
+        user.membership.status !== 'ACTIVE' ||
+        (user.membership.currentPeriodEnd && user.membership.currentPeriodEnd <= new Date())
+      ) {
         throw new Error('Active membership required');
       }
 
       const plan = user.membership.plan;
       if (!plan) throw new Error('Membership plan not found');
+      if (
+        input.quotedPlan &&
+        (input.quotedPlan.id !== plan.id ||
+          input.quotedPlan.version !== plan.updatedAt.toISOString())
+      )
+        throw new Error('Plan changed. Quote expired.');
       const planPerks = getMembershipPlanPerks(plan);
       const requestedOtwTrueBenefit = isOtwTrueBenefitType(input.otwTrueBenefitType)
         ? input.otwTrueBenefitType
         : null;
       let consumedOtwTrueBenefit: Awaited<ReturnType<typeof consumeOtwTrueBenefit>> | null = null;
 
-      const routeStopsSnapshot = buildRequestRouteSnapshot({
-        pickup: input.pickupLocation ?? undefined,
-        intermediateStops: input.intermediateStops,
-        dropoff: input.dropoffLocation ?? undefined,
-      });
-      const numberOfStops = routeStopsSnapshot
-        ? getChargeableStopCount(routeStopsSnapshot.stops.length)
-        : Math.max(1, Math.round(Math.max(1, input.numberOfStops ?? 1)));
+      const {
+        pickupLocation,
+        dropoffLocation,
+        routeStops: routeStopsSnapshot,
+      } = bookingLocations(input.road);
+      const travelMinutes = input.road.travelMinutes;
+      const numberOfStops = getChargeableStopCount(routeStopsSnapshot.stops.length);
       if (numberOfStops > 1 && !planPerks.canUseMultiStop) {
         throw new Error('Multi-stop requests require an active OTW Elite or higher membership');
       }
@@ -247,7 +297,9 @@ export async function submitDeliveryRequest(
       }
 
       const wantsPriority =
-        Boolean(input.prioritySlot) || Boolean(input.preferredDriverId) || Boolean(input.lockToPreferred);
+        Boolean(input.prioritySlot) ||
+        Boolean(input.preferredDriverId) ||
+        Boolean(input.lockToPreferred);
       if (wantsPriority && !planPerks.canUsePrioritySlot) {
         throw new Error('Priority scheduling is not enabled for this plan');
       }
@@ -267,23 +319,15 @@ export async function submitDeliveryRequest(
         });
       }
 
-      if (!consumedOtwTrueBenefit && !isServiceTypeAllowedForPlan(plan.allowedServiceTypes, serviceType)) {
+      if (
+        !consumedOtwTrueBenefit &&
+        !isServiceTypeAllowedForPlan(plan.allowedServiceTypes, serviceType)
+      ) {
         throw new Error(`Service type ${serviceType} not allowed for this plan`);
       }
 
       if (input.cashHandling && !planPerks.canUseCashHandling) {
         throw new Error('Cash handling is not allowed for this plan');
-      }
-
-      if (input.idempotencyKey) {
-        const existing = await tx.deliveryRequest.findFirst({
-          where: { userId, idempotencyKey: input.idempotencyKey },
-        });
-        if (existing) {
-          return {
-            request: existing,
-          };
-        }
       }
 
       const quotedAt = input.quotedAt ?? new Date();
@@ -301,6 +345,8 @@ export async function submitDeliveryRequest(
         advanceDiscountMax: plan.advanceDiscountMax,
       });
 
+      await assertScheduledBookingCapacity(tx, { scheduledFor, dispatchAt, scheduleWindowMinutes,
+        estimatedMinutes: quote.estimatedMinutes });
       const requiredMiles = quote.serviceMilesFinal;
       const wallet = await tx.serviceMilesWallet.upsert({
         where: { userId: user.id },
@@ -353,8 +399,8 @@ export async function submitDeliveryRequest(
             throw new Error(
               `Overage credit limit exceeded for ${periodKey}. Available credit: ${Math.max(
                 0,
-                plan.overageCreditLimitCents - totalCents
-              )} cents.`
+                plan.overageCreditLimitCents - totalCents,
+              )} cents.`,
             );
           }
 
@@ -404,7 +450,10 @@ export async function submitDeliveryRequest(
       const effectivePaymentRequired = consumedOtwTrueBenefit ? false : paymentRequired;
       const quoteBreakdown = {
         ...quote.quoteBreakdown,
+        bookingFingerprint: input.fingerprint ?? null,
         routeStops: routeStopsSnapshot,
+        road: input.road,
+        tariff: input.tariff ?? null,
         dispatchPreferences: {
           prioritySlot: Boolean(input.prioritySlot),
           preferredDriverId: input.preferredDriverId ?? null,
@@ -425,9 +474,10 @@ export async function submitDeliveryRequest(
         data: {
           userId,
           serviceType,
-          pickupAddress: input.pickupAddress,
-          dropoffAddress: input.dropoffAddress,
+          pickupAddress: pickupLocation.address,
+          dropoffAddress: dropoffLocation.address,
           notes: input.notes ?? null,
+          ...input.instructions,
           restaurantName: input.restaurantName ?? null,
           restaurantWebsite: input.restaurantWebsite ?? null,
           receiptImageData: input.receiptImageData ?? null,
@@ -467,7 +517,7 @@ export async function submitDeliveryRequest(
           otwTrueBenefitYear: consumedOtwTrueBenefit?.benefitYear ?? null,
           otwTrueEmployeeId: consumedOtwTrueBenefit?.employeeId ?? null,
 
-          waitMinutes: input.waitMinutes ?? 10,
+          waitMinutes: input.waitMinutes ?? 0,
         },
       });
 
@@ -523,12 +573,41 @@ export async function submitDeliveryRequest(
         });
       }
 
+      if (input.recurringOccurrence) await tx.recurringBookingOccurrence.update({
+        where: { id: input.recurringOccurrence.id }, data: { deliveryRequestId: request.id },
+      });
+      await queueBookingAcknowledgement(tx, request);
+
       return {
         request,
+        replayed: false,
       };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
+
+  const bookWithRetries = async () => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await book();
+      } catch (error) {
+        const code = prismaTransactionErrorCode(error);
+        if (code !== 'P2034' && code !== 'P2002') throw error;
+
+        const existing = await prisma.deliveryRequest.findUnique({
+          where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+        });
+        if (existing) return checkBooking(existing, input.fingerprint);
+
+        // The competing write may be to the wallet or ledger, before a request row exists.
+        // Retry either conflict with a fresh serializable snapshot.
+        if (attempt === 5) throw error;
+        await waitForTransactionRetry(attempt);
+      }
+    }
+  };
+
+  const txResult = await bookWithRetries();
 
   let overagePaymentIntentId = txResult.request.overagePaymentIntentId;
   let overageClientSecret: string | null = null;
@@ -549,6 +628,7 @@ export async function submitDeliveryRequest(
 
   return {
     request: txResult.request,
+    replayed: txResult.replayed,
     paymentRequired: txResult.request.paymentRequired,
     overageMiles: txResult.request.overageMiles,
     overageCents: txResult.request.overageCents,
@@ -558,8 +638,35 @@ export async function submitDeliveryRequest(
   };
 }
 
-export async function cancelDeliveryRequest(requestId: string, userId: string) {
-  return await prisma.$transaction(
+function waitForTransactionRetry(attempt: number) {
+  return new Promise((resolve) => setTimeout(resolve, 15 * 2 ** (attempt - 1) + Math.random() * 15));
+}
+
+export class DeliveryCancellationConflict extends Error {}
+
+export async function cancelDeliveryRequest(requestId: string, userId: string, chatActor?: { id: string; role: Role }) {
+  const pending = await prisma.deliveryRequest.findFirst({
+    where: { id: requestId, userId },
+    select: {
+      status: true, completedAt: true, deliveryCheckoutSessionId: true, deliveryPaymentIntentId: true,
+      deliveryFeePaid: true, overageStatus: true, overagePaymentIntentId: true,
+    },
+  });
+  if (!pending) throw new DeliveryCancellationConflict('Request not found');
+  if (pending.completedAt || pending.status === DeliveryRequestStatus.DELIVERED) {
+    throw new DeliveryCancellationConflict('Completed requests cannot be canceled');
+  }
+  if (pending.status !== DeliveryRequestStatus.CANCELED) {
+    if (!pending.deliveryFeePaid &&
+        !(await releaseCardAttempt(requestId, pending.deliveryCheckoutSessionId, pending.deliveryPaymentIntentId, 'delivery_fee'))) {
+      throw new DeliveryCancellationConflict('A delivery payment is processing. Refresh the request before canceling.');
+    }
+    if (pending.overageStatus !== OverageStatus.PAID &&
+        !(await releaseCardAttempt(requestId, null, pending.overagePaymentIntentId, 'overage_payment'))) {
+      throw new DeliveryCancellationConflict('An overage payment is processing. Refresh the request before canceling.');
+    }
+  }
+  const cancel = () => prisma.$transaction(
     async (tx) => {
       const request = await tx.deliveryRequest.findFirst({
         where: { id: requestId, userId },
@@ -572,16 +679,33 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
         },
       });
 
-      if (!request) throw new Error('Request not found');
+      if (!request) throw new DeliveryCancellationConflict('Request not found');
       if (request.completedAt || request.status === DeliveryRequestStatus.DELIVERED) {
-        throw new Error('Completed requests cannot be canceled');
+        throw new DeliveryCancellationConflict('Completed requests cannot be canceled');
       }
 
-      const paidMiles = request.milesUsed > 0 ? request.milesUsed : request.serviceMilesFinal || 0;
       if (request.status === DeliveryRequestStatus.CANCELED) {
-        return { request, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
+        const previous = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
+        return { request: previous, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
       }
 
+      if (request.deliveryCheckoutSessionId !== pending.deliveryCheckoutSessionId ||
+          request.deliveryPaymentIntentId !== pending.deliveryPaymentIntentId ||
+          request.overagePaymentIntentId !== pending.overagePaymentIntentId) {
+        throw new DeliveryCancellationConflict('Payment changed. Refresh the request before canceling.');
+      }
+
+      // Only reverse actual wallet movements. A quote, card payment, or unlimited
+      // entitlement is not evidence that any miles left this wallet.
+      const wallet = request.user.serviceMilesWallet;
+      const debits = wallet && await tx.serviceMilesLedger.aggregate({
+        where: {
+          walletId: wallet.id, deliveryRequestId: request.id,
+          transactionType: ServiceMilesTransactionType.DEDUCT_REQUEST, amount: { lt: 0 },
+        },
+        _sum: { amount: true },
+      });
+      const paidMiles = Math.abs(debits?._sum.amount ?? 0);
       let refundAmount = 0;
       let feeAmount = 0;
 
@@ -612,21 +736,22 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
         },
         data: { status: DeliveryRequestStatus.CANCELED },
       });
+      if (cancelled.count === 1) {
+        await closeRequestChat(tx, {
+          deliveryRequestId: requestId,
+          senderUserId: chatActor?.id ?? userId,
+          senderRole: chatActor?.role ?? request.user.role,
+        });
+      }
       const updatedRequest = await tx.deliveryRequest.findUnique({
         where: { id: requestId },
       });
-      if (!updatedRequest) throw new Error('Request not found');
+      if (!updatedRequest) throw new DeliveryCancellationConflict('Request not found');
       if (cancelled.count !== 1) {
         return { request: updatedRequest, refundAmount: 0, feeAmount: 0, alreadyCanceled: true };
       }
 
-      if (paidMiles > 0) {
-        const wallet = await tx.serviceMilesWallet.upsert({
-          where: { userId },
-          update: {},
-          create: { userId },
-        });
-
+      if (wallet && paidMiles > 0) {
         if (wallet.balanceMiles === UNLIMITED_SERVICE_MILES) {
           return { request: updatedRequest, refundAmount: 0, feeAmount, alreadyCanceled: false };
         }
@@ -645,6 +770,7 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
             data: {
               walletId: wallet.id,
               amount: refundAmount,
+              externalRef: `request:${request.id}:CANCEL_REFUND`,
               transactionType: ServiceMilesTransactionType.ADJUST,
               deliveryRequestId: request.id,
               description: `Cancellation Refund (Fee: ${feeAmount} miles)`,
@@ -657,4 +783,14 @@ export async function cancelDeliveryRequest(requestId: string, userId: string) {
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await cancel();
+    } catch (error) {
+      if (prismaTransactionErrorCode(error) !== 'P2034' || attempt === 5) throw error;
+      // Only the SQL transaction is retried. Card release already finished.
+      await waitForTransactionRetry(attempt);
+    }
+  }
 }
