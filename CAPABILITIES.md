@@ -73,3 +73,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Fleet maintenance work windows and actual maintenance cost | Tested | Isolated PostgreSQL verifies authorization, downtime overlap and adjacency, retries, completion and cancellation, and cents recorded on completion. Hosted verification and Command expense reporting remain open. |
 | Command gross receipts and recorded maintenance costs | Tested | PostgreSQL reconciles explicit live/test modes, legacy unclassified receipts, per-vehicle costs, missing amounts and access denial. Hosted verification and complete operating profit remain open. |
 | Command platform refunds and receipt movement | Tested | Succeeded USD platform refund totals use provider-created timestamps and explicit mode. Historical ingestion and fees remain open. |
+
+| Shared booking and action notifications | Tested | Existing toast renderer restored at root. Local mobile browser confirms booking notification survives navigation. Hosted correction verification pending. |

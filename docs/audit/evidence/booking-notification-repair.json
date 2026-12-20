@@ -1,0 +1,47 @@
+{
+  "hosted_revision": "0d733aff464eb844b1aab76c0969cbb18dbfe280",
+  "checks": [
+    {
+      "check": "browser_registration",
+      "passed": true
+    },
+    {
+      "check": "browser_session_customer",
+      "passed": true
+    },
+    {
+      "check": "selected_route_visible",
+      "passed": true
+    },
+    {
+      "check": "inactive_request_accepted",
+      "passed": true
+    },
+    {
+      "check": "no_payment_required",
+      "passed": true
+    },
+    {
+      "check": "visible_confirmation_before_fix",
+      "passed": false
+    },
+    {
+      "check": "local_mobile_confirmation_survives_navigation_after_fix",
+      "passed": true
+    }
+  ],
+  "database": {
+    "leads": 1,
+    "status": "PENDING_CONFIRMATION",
+    "frequency": "WEEKLY",
+    "scheduled": true,
+    "orders": 0,
+    "payments": 0,
+    "estimate_verified": false
+  },
+  "validation": {
+    "typescript": "passed",
+    "scoped_lint": "passed",
+    "hosted_fix": "pending"
+  }
+}
