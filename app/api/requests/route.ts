@@ -21,6 +21,7 @@ import { getProfitRoadRoute } from '@/lib/otw-profit-routing';
 import { qualifyRevenueLead } from '@/lib/otw-revenue-engine';
 import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
 import { getProfitConfig } from '@/lib/otw-profit-config';
+import { preparePreliminaryProposal, readPreliminaryProposal } from '@/lib/preliminary-proposals';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
 import {
   DEFAULT_DISPATCH_LEAD_MINUTES,
@@ -143,13 +144,14 @@ export async function POST(req: Request) {
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
       const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute,config:getProfitConfig()});
+      const qualification = opportunity ? qualifyRevenueLead({ customerType: data.customerType ?? 'PERSONAL', frequency: data.frequency ?? 'ONCE', opportunity }) : null;
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
       const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
       const lead = await prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))::text`;
         const existing = await tx.otwLead.findFirst({
-          where: { sourcePage:'/order', createdAt:{gte:new Date(Date.now()-120000)}, metadata:{path:['bookingFingerprint'],equals:fingerprint} },
+          where: { sourcePage:'/order', qualificationSource:'AUTHENTICATED_BOOKING_V1', createdAt:{gte:new Date(Date.now()-120000)}, metadata:{path:['bookingFingerprint'],equals:fingerprint} },
           select:{id:true,metadata:true},
         });
         if(existing) return existing;
@@ -174,7 +176,13 @@ export async function POST(req: Request) {
             otwTrueBenefitType: data.otwTrueBenefitType ?? null,
             estimatedMiles: opportunity?.serviceMiles ?? null,
             profitEstimate: opportunity,
-            revenueQualification: opportunity ? qualifyRevenueLead({customerType:data.customerType ?? 'PERSONAL',frequency:data.frequency ?? 'ONCE',opportunity}) : null,
+            revenueQualification: qualification,
+            preliminaryProposal: qualification ? preparePreliminaryProposal({
+              customerType: data.customerType ?? 'PERSONAL', name: data.businessName || user.name || '',
+              forecastCents: qualification.forecastCents, requiresQuoteReview: qualification.requiresQuoteReview,
+              recommendation: qualification.recommendation,
+              request: { pickup: data.pickup, dropoff: data.dropoff, frequency: data.frequency ?? 'ONCE', scheduledFor: data.scheduledFor ?? null },
+            }) : null,
             estimateVerified: opportunity?.verified ?? false,
             scheduledFor: data.scheduledFor ?? null,
             customerType: data.customerType ?? 'PERSONAL',
@@ -191,7 +199,7 @@ export async function POST(req: Request) {
       const savedEstimate = z.object({
         profitEstimate: z.object({ priceCents: z.number().int().nonnegative() }).nullable(),
       }).safeParse(lead.metadata);
-      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: savedEstimate.success ? savedEstimate.data.profitEstimate?.priceCents ?? null : null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
+      return NextResponse.json({ id: lead.id, leadOnly: true, proposalAvailable: readPreliminaryProposal(lead.metadata) !== null, estimatedPriceCents: savedEstimate.success ? savedEstimate.data.profitEstimate?.priceCents ?? null : null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
     const key=z.string().uuid().safeParse(req.headers.get('idempotency-key'));

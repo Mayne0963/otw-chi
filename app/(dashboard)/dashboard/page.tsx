@@ -68,6 +68,7 @@ export default async function DashboardPage() {
   return (
     <OtwPageShell>
       <OtwSectionHeader title="Dashboard" subtitle="Your OTW at-a-glance." />
+      <Link href="/dashboard/proposals" className="mt-4 inline-block text-sm underline">View preliminary business proposals</Link>
       
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-6">
         <Card className="p-6">

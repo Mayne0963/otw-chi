@@ -10,6 +10,7 @@ import { deliverBookingAcknowledgement } from '@/lib/booking-acknowledgement-out
 import { GET as drainAcknowledgements } from '@/app/api/cron/booking-acknowledgements/route';
 import { createRequestAction } from '@/app/actions/request';
 import { POST as draft } from '@/app/api/app/requests/route';
+import { getPreliminaryProposals } from '@/lib/preliminary-proposals';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -240,6 +241,54 @@ it('snapshots configured planning assumptions without creating an operational bo
   expect(retained.metadata).toEqual(saved.metadata);
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
   expect(await db.paymentTransaction.count({ where: { userId } })).toBe(0);
+});
+
+it('automatically prepares one owner-visible recurring business proposal and preserves its snapshot on retries', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  const payload = { ...request, customerType: 'BUSINESS', businessName: 'Synthetic business', frequency: 'WEEKLY' };
+  const responses = await Promise.all([order(post(payload)), order(post(payload))]);
+  expect(responses.map(r => r.status)).toEqual([201, 201]);
+  const [first, second] = await Promise.all(responses.map(r => r.json()));
+  expect(first).toMatchObject({ leadOnly: true, proposalAvailable: true, paymentRequired: false });
+  expect(second.id).toBe(first.id);
+  const proposals = await getPreliminaryProposals(userId);
+  expect(proposals).toHaveLength(1);
+  expect(proposals[0]).toMatchObject({ id: first.id, version: 1, request: { frequency: 'WEEKLY', pickup: request.pickup } });
+  expect(proposals[0].text).toContain('nonbinding');
+  expect(proposals[0].text).toContain('No payment is requested');
+  await db.otwLead.create({ data: {
+    email: randomUUID() + '@example.invalid', interestType: 'BUSINESS_ACCOUNT', sourcePage: '/order',
+    metadata: { userId, preliminaryProposal: proposals[0] },
+  } });
+  expect(await getPreliminaryProposals(userId)).toEqual(proposals);
+  expect(await getPreliminaryProposals(randomUUID())).toEqual([]);
+  vi.stubEnv('OTW_PROFIT_CONFIG_JSON', '{"minimumCents":100000}');
+  await order(post(payload));
+  expect(await getPreliminaryProposals(userId)).toEqual(proposals);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+  expect(await db.paymentTransaction.count({ where: { userId } })).toBe(0);
+  expect(mocks.email).not.toHaveBeenCalled();
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+it('does not reuse legacy unverified lead metadata when preparing a proposal', async () => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  const payload = { ...request, customerType: 'BUSINESS', frequency: 'WEEKLY' };
+  const first = await (await order(post(payload))).json();
+  await db.otwLead.update({ where: { id: first.id }, data: { qualificationSource: null } });
+  const replacement = await (await order(post(payload))).json();
+  expect(replacement.id).not.toBe(first.id);
+  expect(await getPreliminaryProposals(userId)).toMatchObject([{ id: replacement.id }]);
+});
+
+it.each([
+  { customerType: 'PERSONAL', frequency: 'WEEKLY' },
+  { customerType: 'BUSINESS', frequency: 'ONCE' },
+])('does not create recurring proposals for $customerType $frequency requests', async fields => {
+  vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
+  const response = await order(post({ ...request, ...fields }));
+  expect(await response.json()).toMatchObject({ proposalAvailable: false });
+  expect(await getPreliminaryProposals(userId)).toEqual([]);
 });
 
 it('rejects invalid planning configuration before saving a misleading lead', async () => {

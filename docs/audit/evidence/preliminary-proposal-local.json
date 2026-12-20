@@ -1,0 +1,13 @@
+{
+  "scope": "automatic in-account recurring business proposal",
+  "integration_cases": 33,
+  "unit_tests": 222,
+  "unit_files": 50,
+  "typescript": "passed",
+  "scoped_lint_errors": 0,
+  "existing_lint_warnings": 1,
+  "no_new_migration": true,
+  "hosted_delivery": "unverified",
+  "email_delivery": "unverified",
+  "production_changed": false
+}

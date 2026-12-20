@@ -775,6 +775,7 @@ export default function OrderPage() {
       const createPayload = (await createResponse.json().catch(() => null)) as {
         id?: string;
         leadOnly?: boolean;
+        proposalAvailable?: boolean;
         paymentRequired?: boolean;
         deliveryPaymentRequired?: boolean;
         deliveryClientSecret?: string | null;
@@ -796,7 +797,7 @@ export default function OrderPage() {
       if (createPayload.leadOnly) {
         submittedRef.current = true;
         toast({ title: 'Booking request received', description: 'OTW will contact you to confirm availability and pricing. No payment has been taken.' });
-        router.push('/');
+        router.push(createPayload.proposalAvailable ? '/dashboard/proposals' : '/');
         return;
       }
 

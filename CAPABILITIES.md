@@ -79,3 +79,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Configurable preliminary planning assumptions | Tested | Strict server configuration, unchanged defaults, saved snapshot and price-stable retry. Unit and isolated PostgreSQL evidence. Hosted override verification and financial administration remain open. |
 
 | Lead intake qualification trust boundary | Staging verified | Hosted 09054f0 verifies public metadata isolation, source rejection, anonymous denial and authenticated source persistence. Pipeline exclusion has PostgreSQL evidence. Hosted admin rendering remains open. |
+
+| Automatic in-account recurring business proposals | Tested | Atomic versioned preparation, saved estimate, owner-only retrieval and no external effects verified in PostgreSQL. Customer page and navigation implemented. Hosted delivery pending; email and full agreement/invoice journey remain open. |
