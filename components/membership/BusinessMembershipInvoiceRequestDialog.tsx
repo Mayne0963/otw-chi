@@ -135,9 +135,11 @@ const sectionSurfaceClassName =
 export default function BusinessMembershipInvoiceRequestDialog({
   plan,
   requesterDefaults,
+  sourceLeadId,
 }: {
   plan: InvoiceRequestPlan;
   requesterDefaults?: RequesterDefaults;
+  sourceLeadId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<InvoiceRequestDraft>(() => buildInitialDraft(plan, requesterDefaults));
@@ -238,6 +240,7 @@ export default function BusinessMembershipInvoiceRequestDialog({
         credentials: 'include',
         body: JSON.stringify({
           ...values,
+          sourceLeadId,
           selectedBusinessAddress: searchedAddress ?? undefined,
         }),
       });

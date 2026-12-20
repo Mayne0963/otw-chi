@@ -22,9 +22,10 @@ type BusinessPlansGridProps = {
   plans: BusinessPlan[];
   requesterDefaults?: RequesterDefaults;
   invoiceRequestsAvailable?: boolean;
+  sourceLeadId?: string;
 };
 
-export default function BusinessPlansGrid({ plans, requesterDefaults, invoiceRequestsAvailable = true }: BusinessPlansGridProps) {
+export default function BusinessPlansGrid({ plans, requesterDefaults, invoiceRequestsAvailable = true, sourceLeadId }: BusinessPlansGridProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -80,6 +81,7 @@ export default function BusinessPlansGrid({ plans, requesterDefaults, invoiceReq
                 </ul>
 
                 {invoiceRequestsAvailable ? <BusinessMembershipInvoiceRequestDialog
+                  sourceLeadId={sourceLeadId}
                   plan={{
                     id: plan.id ?? null,
                     name: plan.name,

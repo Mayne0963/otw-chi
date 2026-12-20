@@ -24,6 +24,11 @@ export default async function PreliminaryProposalsPage() {
         <p className="text-xs text-white/60">Requested frequency {proposal.request.frequency.replaceAll('_', ' ').toLowerCase()}{proposal.request.scheduledFor ? ` · Requested start ${new Date(proposal.request.scheduledFor).toLocaleString('en-US', { timeZone: 'UTC' })} UTC` : ''}</p>
         <p className="mt-3 whitespace-pre-wrap text-sm">{proposal.text}</p>
         <p className="mt-4 text-xs text-white/60">An OTW team member must review this request before providing a service agreement or invoice.</p>
+        {proposal.invoiceReview ? <div className="mt-3 text-sm">
+          <p>Membership review request {proposal.invoiceReview.id} · {proposal.invoiceReview.planName} · {proposal.invoiceReview.status.toLowerCase()}</p>
+          <Link className="mt-2 inline-block underline" href="/membership/agreements">View reviewed agreements</Link>
+          <p className="mt-2 text-xs text-white/60">Contact OTW to amend this request. Review status does not confirm service or payment.</p>
+        </div> : <Link className="mt-3 inline-block text-sm underline" href={`/pricing?proposal=${encodeURIComponent(proposal.id)}#business-memberships`}>Review business membership options</Link>}
       </OtwCard>)}
     </div>
     <p className="mt-4 text-xs text-white/60">Showing proposals from your latest 50 business requests. Preparation does not enroll you in marketing email.</p>

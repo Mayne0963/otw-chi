@@ -1,0 +1,15 @@
+{
+  "scope": "optional source-bound business membership review",
+  "unit_tests": 222,
+  "integration_tests": 161,
+  "integration_files": 20,
+  "typescript": "passed",
+  "scoped_lint": "passed",
+  "fresh_migrations": 57,
+  "schema_drift": false,
+  "staging_migration": "20261218001400_proposal_invoice_review",
+  "agreement_evidence": "explicit manual-review fixture and owner acceptance",
+  "hosted_handoff": "unverified",
+  "provider_invoice_release": "unverified",
+  "production_changed": false
+}

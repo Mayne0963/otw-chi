@@ -19,7 +19,9 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic';
 
-export default async function PricingPage() {
+export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ proposal?: string }> } = {}) {
+  const query = await searchParams;
+  const sourceLeadId = typeof query?.proposal === 'string' ? query.proposal : undefined;
   const prisma = getPrisma();
   const user = await getCurrentUser();
   const customerProfile = user
@@ -178,9 +180,11 @@ export default async function PricingPage() {
         {renderConsumerCards()}
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-4" id="business-memberships">
         <h2 className="text-2xl font-semibold">Business</h2>
+        {sourceLeadId && <p className="text-sm text-white/70">Proposal reference {sourceLeadId}. Choose a membership only if it suits your needs. Membership prices and benefits differ from service estimates. The requesting account must own the proposal to attach it for review. No agreement or payment is confirmed here.</p>}
         <BusinessPlansGrid
+          sourceLeadId={sourceLeadId}
           plans={businessPlans}
           invoiceRequestsAvailable={planRecords !== null}
           requesterDefaults={{

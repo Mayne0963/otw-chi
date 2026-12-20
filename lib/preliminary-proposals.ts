@@ -44,10 +44,10 @@ export async function getPreliminaryProposals(userId: string) {
       metadata: { path: ['userId'], equals: userId },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50,
-    select: { id: true, metadata: true },
+    select: { id: true, metadata: true, invoiceReview: { select: { id: true, planName: true, status: true } } },
   });
   return leads.flatMap(lead => {
     const proposal = readPreliminaryProposal(lead.metadata);
-    return proposal ? [{ id: lead.id, ...proposal }] : [];
+    return proposal ? [{ id: lead.id, ...proposal, invoiceReview: lead.invoiceReview }] : [];
   });
 }

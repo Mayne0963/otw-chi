@@ -890,6 +890,7 @@ function InvoiceRequestsCard({ invoiceRequests }: { invoiceRequests: BusinessInv
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-white">{request.planName}</div>
+                      {request.sourceLeadId && <p className="mt-1 text-xs text-white/60">Source proposal {request.sourceLeadId}</p>}
                       {request.user ? (
                         <div className="mt-1 text-xs text-white/45">
                           Submitted by {request.user.name || request.user.email}

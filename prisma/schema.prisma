@@ -325,6 +325,7 @@ model ContactMessage {
 model OtwLead {
   id           String              @id @default(cuid())
   qualificationSource String?
+  invoiceReview BusinessMembershipInvoiceRequest?
   name         String?
   email        String?
   phone        String?
@@ -398,6 +399,8 @@ model AutomationIntakeSubmission {
 
 model BusinessMembershipInvoiceRequest {
   id                           String                                 @id @default(cuid())
+  sourceLeadId                 String?                                @unique
+  sourceLead                   OtwLead?                               @relation(fields: [sourceLeadId], references: [id], onDelete: Restrict)
   userId                       String?
   planName                     String
   status                       BusinessMembershipInvoiceRequestStatus @default(PENDING)

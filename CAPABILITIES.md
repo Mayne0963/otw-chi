@@ -81,3 +81,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Lead intake qualification trust boundary | Staging verified | Hosted 09054f0 verifies public metadata isolation, source rejection, anonymous denial and authenticated source persistence. Pipeline exclusion has PostgreSQL evidence. Hosted admin rendering remains open. |
 
 | Automatic in-account recurring business proposals | Staging verified | Hosted 89599fb passed 18 mobile checks, replay, reload, anonymous denial and second-account isolation. One saved proposal reconciled to its forecast. Email and full agreement/invoice journey remain open. |
+
+| Preliminary proposal to selected business membership review | Tested | Owner-bound unique relational source, concurrent replay, changed-detail conflict, server address verification and review status verified locally. Existing agreement acceptance fixture preserved source and fixed plan pricing. Hosted handoff and full provider invoice journey pending. |

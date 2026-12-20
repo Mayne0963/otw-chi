@@ -39,7 +39,7 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
   const prisma = getPrisma();
   const request = await prisma.businessMembershipInvoiceRequest.findUnique({
     where: { id: requestId },
-    select: { businessLegalName: true, planName: true, status: true, invoiceWorkflowType: true, userId: true, stripeInvoiceId: true },
+    select: { businessLegalName: true, sourceLeadId: true, planName: true, status: true, invoiceWorkflowType: true, userId: true, stripeInvoiceId: true },
   });
   if (!request) notFound();
   const agreements = await prisma.businessMembershipAgreement.findMany({
@@ -74,6 +74,7 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
     <OtwPageShell>
       <Link href="/admin/memberships" className="text-sm underline">Membership administration</Link>
       <OtwSectionHeader title={request.businessLegalName} subtitle={request.planName} />
+      {request.sourceLeadId && <p className="mb-3 text-sm">Source proposal {request.sourceLeadId}. Review the requested service scope separately from membership terms.</p>}
       {message && <p role="status" className="mb-3 text-sm">{message}</p>}
       {!agreements && <p>Agreement records are temporarily unavailable.</p>}
       {current && (

@@ -1,0 +1,13 @@
+# Proposal handoff to membership review
+
+From a preliminary proposal, customers may open business membership options and explicitly choose an existing plan. Membership prices and benefits are separate from a projected service estimate. The existing form collects business and contact details, previews them, and requests administrative review. This creates no agreement, subscription, finalized invoice, payment or confirmed service.
+
+The source proposal must belong to the signed-in account, have server qualification and contain a valid saved proposal. BusinessMembershipInvoiceRequest.sourceLeadId is a unique nullable foreign key. Source-lead row locking ensures concurrent submissions reuse one pending request. Replays require the same normalized plan and business/contact details. Material changes return 409 and require an amendment through OTW. A previously saved request can be replayed even when address verification is unavailable.
+
+New U.S. business addresses are checked server-side. Browser-selected addresses are entry aids. Linked source validation happens before provider work. Other users and unknown or unqualified sources receive no linked request. Customer proposal pages show the resulting review reference and state; administrators retain the source reference for review.
+
+Apply migration 20261218001400_proposal_invoice_review before deploying and regenerate Prisma clients. The migration adds one nullable column, a unique index and a restrictive foreign key. Existing records retain null sources. No backfill is authorized. All 57 migrations have been replayed on an empty disposable database. The exact SQL was applied to synthetic OTW staging and recorded through Prisma resolve, followed by schema-diff verification. Production migration requires separate authorization.
+
+Rollback should retain the additive schema, linked records and source proposals. Deploy a compatible application or disable new linked intake. Do not delete sources to clear conflicts or remove the foreign key to fabricate a fresh request. Review source ownership, chosen plan, address evidence and request details before any amendment.
+
+Agreement publication, account-owner acceptance, Stripe draft preparation, invoice release and collection remain existing independent controlled steps. The source link remains on the request through them. Local integration evidence covers a staged review fixture and acceptance at the existing fixed plan amount. Hosted administrator and provider invoice journeys remain open. Unlinked anonymous intake does not gain duplicate protection from this optional source link.

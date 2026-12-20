@@ -228,6 +228,7 @@ export const selectedBusinessAddressSchema = z.object({
 export type SelectedBusinessAddress = z.output<typeof selectedBusinessAddressSchema>;
 
 export const businessMembershipInvoiceRequestSchema = businessMembershipProfileFormSchema.extend({
+  sourceLeadId: z.string().trim().min(1).max(100).nullable().optional(),
   planName: z
     .string()
     .trim()
