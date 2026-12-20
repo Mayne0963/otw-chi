@@ -59,3 +59,5 @@ Command refund acceptance — aggregate succeeded platform USD Stripe refunds by
 Booking accessibility acceptance — visible booking labels identify their native controls, scheduled date and time remain discoverable, and Tab reaches each affected field. Check label and ARIA associations in a live anonymous sample and verify the correction on the committed dependency graph in isolation.
 
 Contact acceptance — invalid email or short messages produce accessible field feedback. A persisted message produces the confirmation. Storage failure returns a retryable form state with entered values retained. Analytics or lead capture failure after message persistence still permits confirmation. Check the server action on isolated PostgreSQL and the form on a controlled browser fixture.
+
+Contact replay acceptance — the rendered form keeps one submission UUID across retries. Concurrent repeats persist one message, lead and event. Changed content or owner cannot reuse a stored UUID. Failure of secondary writes can be repaired by repeating the same submission without duplicating primary storage. Preserve legacy submissions without an identifier.

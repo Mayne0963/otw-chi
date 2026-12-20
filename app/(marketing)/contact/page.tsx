@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import { Card } from '@/components/ui/card';
@@ -34,7 +35,7 @@ export default async function ContactPage({ searchParams }: Props) {
         </Card>
       ) : null}
       <Card className="mt-3 space-y-3 p-5 sm:p-6">
-        <ContactForm email={user?.email ?? ''} />
+        <ContactForm email={user?.email ?? ''} submissionId={randomUUID()} />
       </Card>
     </OtwPageShell>
   );

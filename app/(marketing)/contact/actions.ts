@@ -1,5 +1,6 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
@@ -30,13 +31,24 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
     return { values: payload, errors: parsed.error.flatten().fieldErrors };
   }
 
+  const submittedId = formData.get('submissionId');
+  const submissionId = submittedId === null ? randomUUID() : submittedId;
+  if (!z.string().uuid().safeParse(submissionId).success) {
+    return { values: payload, error: 'This submission could not be verified. Refresh the page and try again.' };
+  }
+  const id = String(submissionId);
   const prisma = getPrisma();
   const dbUserId = currentUser?.id ?? null;
 
   try {
-    await prisma.contactMessage.create({
-      data: { userId: dbUserId ?? undefined, email: parsed.data.email, message: parsed.data.message },
+    await prisma.contactMessage.createMany({
+      data: { id, userId: dbUserId ?? undefined, email: parsed.data.email, message: parsed.data.message },
+      skipDuplicates: true,
     });
+    const saved = await prisma.contactMessage.findUniqueOrThrow({ where: { id } });
+    if (saved.userId !== dbUserId || saved.email !== parsed.data.email || saved.message !== parsed.data.message) {
+      return { values: payload, error: 'This submission has changed. Refresh the page before sending a new message.' };
+    }
   } catch {
     return { values: payload, error: 'Your message could not be saved. Please try again.' };
   }
@@ -49,8 +61,9 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
       : null;
 
     await prisma.otwSiteEvent
-      .create({
+      .createMany({
         data: {
+          id,
           sessionId,
           userId: dbUserId ?? undefined,
           customerProfileId: customerProfile?.id ?? undefined,
@@ -60,20 +73,22 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
             kind: 'contact_message',
           },
         },
+        skipDuplicates: true,
       })
       .catch(() => null);
   }
 
   await prisma.otwLead
-    .create({
+    .createMany({
       data: {
+        id,
         name: currentUser?.name?.trim() || undefined,
         email: parsed.data.email,
         interestType: 'GENERAL_CONTACT',
         sourcePage: '/contact',
         message: parsed.data.message,
       },
-      select: { id: true },
+      skipDuplicates: true,
     })
     .catch(() => null);
 

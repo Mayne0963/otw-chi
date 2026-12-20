@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import OtwSessionIdField from '@/components/analytics/OtwSessionIdField';
@@ -10,11 +11,13 @@ function SendButton() {
   return <Button variant="gold" className="w-full" type="submit" disabled={pending}>{pending ? 'Sending…' : 'Send'}</Button>;
 }
 
-export default function ContactForm({ email }: { email: string }) {
+export default function ContactForm({ email, submissionId }: { email: string; submissionId: string }) {
+  const [stableSubmissionId] = useState(submissionId);
   const [state, action] = useFormState<ContactState, FormData>(submitContactMessage, {});
   return (
     <form action={action} className="space-y-3">
       <OtwSessionIdField name="otwSessionId" />
+      <input type="hidden" name="submissionId" value={stableSubmissionId} />
       {state.error && <p role="alert" className="text-sm text-red-200">{state.error}</p>}
       <div>
         <label htmlFor="contact-email" className="mb-1 block text-xs font-bold uppercase tracking-wider text-white/50">Email</label>

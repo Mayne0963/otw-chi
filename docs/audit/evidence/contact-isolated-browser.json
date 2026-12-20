@@ -1,4 +1,5 @@
 {
+  "stableSubmissionId": true,
   "validationFeedback": true,
   "storageFailureFeedback": true,
   "retained": true,
