@@ -12,7 +12,7 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Courtesy dealer, mechanic and contracted shared shuttles | Missing | Ride availability alone cannot prove shared routing |
 | Workforce employers, staffing agencies, sponsored shifts, recurring commutes and transport memberships | Missing | Need roster, capacity and sponsorship workflow |
 | Fleet recruitment, onboarding, availability, dispatch and performance | In development | DriverApplication, DriverProfile, DriverAssignment, telemetry |
-| Vehicle compliance, work orders, operating costs and expansion | Missing | No inspection, work order, expense or expansion workflow yet |
+| Vehicle inspections, non-maintenance operating costs and expansion | Missing | No inspection, general fleet expense, or expansion workflow yet |
 | Individual purchases, payment recovery, refunds and reconciliation | In development | delivery-submit, delivery-payment, refunds, Stripe webhook |
 | Personal and business memberships, upgrades, renewals, cancellations, recurring billing and consolidated invoices | In development | billing actions, subscriptions, invoice requests and overage periods |
 | Custom contracts and electronic acceptance | Missing | Need versioned agreement and signed evidence |
@@ -70,3 +70,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Roster-based scheduled booking admission | Tested | Isolated PostgreSQL verifies continuous driver coverage, concurrent confirmation, replay, the fixed fleet cap and staggered overlaps. Authenticated staging and individual driver allocation at booking remain open. |
 | Driver compliance verification and dispatch eligibility | Tested | Isolated PostgreSQL verifies administrator attestation, expiration through service completion, renewal, revocation, replay and assignment denial. Hosted verification and vehicle compliance remain open. |
 | Fleet vehicle register, driver assignment and maintenance downtime | Tested | Isolated PostgreSQL verifies administrator access, vehicle uniqueness, transfer conflicts, dispatch blocking, change history and retention of job vehicle identity. Hosted verification and planned maintenance work orders remain open. |
+| Fleet maintenance work windows and actual maintenance cost | Tested | Isolated PostgreSQL verifies authorization, downtime overlap and adjacency, retries, completion and cancellation, and cents recorded on completion. Hosted verification and Command expense reporting remain open. |

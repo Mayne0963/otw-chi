@@ -591,6 +591,7 @@ model FleetVehicle {
   driver      DriverProfile?     @relation(fields: [driverId], references: [id], onDelete: Restrict)
   revision    Int                @default(0)
   changes     FleetVehicleChange[]
+  maintenance FleetMaintenanceWindow[]
   assignments DriverAssignment[]
 }
 
@@ -605,6 +606,28 @@ model FleetVehicleChange {
   recordedAt  DateTime           @default(now())
 
   @@unique([vehicleId, revision])
+}
+
+enum FleetMaintenanceOutcome {
+  COMPLETED
+  CANCELED
+}
+
+model FleetMaintenanceWindow {
+  id              String                   @id @default(cuid())
+  vehicleId       String
+  vehicle         FleetVehicle             @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  summary         String
+  startsAt        DateTime
+  endsAt          DateTime
+  recordedAt      DateTime                 @default(now())
+  recordedById    String
+  closedAt        DateTime?
+  closedById      String?
+  outcome         FleetMaintenanceOutcome?
+  actualCostCents Int?
+
+  @@index([vehicleId, startsAt, endsAt])
 }
 
 model CustomerProfile {

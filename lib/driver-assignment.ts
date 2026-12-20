@@ -132,6 +132,11 @@ export async function assertDriverAssignmentEligible(
       SELECT "status"::text AS status FROM "FleetVehicle" WHERE "id" = ${vehicleId} FOR UPDATE
     `;
     if (vehicle?.status !== 'AVAILABLE') throw new DriverAssignmentConflict('Assigned fleet vehicle is unavailable');
+    const downtime = await tx.fleetMaintenanceWindow.findFirst({
+      where: { vehicleId, outcome: null, startsAt: { lt: new Date(serviceEnd) }, endsAt: { gt: new Date(now) } },
+      select: { id: true },
+    });
+    if (downtime) throw new DriverAssignmentConflict('Assigned fleet vehicle has maintenance during the service period');
   } else if (process.env.OTW_FLEET_VEHICLE_REQUIRED === 'true') {
     throw new DriverAssignmentConflict('Driver requires an available fleet vehicle');
   }

@@ -7,6 +7,7 @@ import { assignDriverAction, updateRequestAction } from '@/app/admin/requests/ac
 import { addAvailability, withdrawAvailability } from '@/app/admin/drivers/[id]/availability/actions';
 import { recordCompliance, revokeCompliance } from '@/app/admin/drivers/[id]/compliance/actions';
 import { registerFleetVehicle, updateFleetVehicle } from '@/app/admin/fleet/actions';
+import { closeMaintenance, scheduleMaintenance } from '@/app/admin/fleet/[id]/maintenance/actions';
 import { acceptJob } from '@/app/actions/driver';
 import { acceptDeliveryRequest, markDriverArrived } from '@/lib/driver-lifecycle-core';
 import { db } from './postgres';
@@ -456,4 +457,69 @@ it('prevents fleet double assignment and downtime dispatch while retaining the j
     .toMatchObject({ driverId: profile.id, fleetVehicleId: vehicle.id });
   expect(await db.fleetVehicle.findUnique({ where: { id: vehicle.id } }))
     .toMatchObject({ driverId: otherProfile.id });
+});
+
+it('honors scheduled vehicle downtime through estimated completion and preserves maintenance closure', async () => {
+  const { driver, profile, order } = await fixture();
+  const admin = { id: randomUUID(), role: 'ADMIN' };
+  const code = randomUUID().slice(0, 8).toUpperCase();
+  const [vehicle, other] = await Promise.all([
+    db.fleetVehicle.create({ data: { driverId: profile.id, code, label: 'Synthetic fleet vehicle' } }),
+    db.fleetVehicle.create({ data: { code: code + '-2', label: 'Other synthetic vehicle' } }),
+  ]);
+  const path = `/admin/fleet/${vehicle.id}/maintenance`;
+  const clock = Math.floor(Date.now() / 60_000) * 60_000;
+  const minutes = (offset: number) => new Date(clock + offset * 60_000);
+  const windowForm = (start: number, end: number) => {
+    const data = new FormData();
+    data.set('summary', 'Synthetic service');
+    data.set('startsAt', minutes(start).toISOString().slice(0, 16));
+    data.set('endsAt', minutes(end).toISOString().slice(0, 16));
+    return data;
+  };
+  const closeForm = (outcome: string, cost = '') => {
+    const data = new FormData();
+    data.set('outcome', outcome);
+    data.set('actualCost', cost);
+    return data;
+  };
+  await db.deliveryRequest.update({
+    where: { id: order.id }, data: { scheduledFor: minutes(60), estimatedMinutes: 40, isScheduled: true },
+  });
+
+  const overlap = randomUUID();
+  currentUser.mockResolvedValue(driver);
+  await expect(scheduleMaintenance(vehicle.id, overlap, windowForm(70, 80))).rejects.toThrow('Unauthorized');
+  currentUser.mockResolvedValue(admin);
+  await expect(scheduleMaintenance(vehicle.id, randomUUID(), windowForm(80, 70))).rejects.toThrow('?error=window');
+  await Promise.all([
+    expect(scheduleMaintenance(vehicle.id, overlap, windowForm(70, 80))).rejects.toThrow(path),
+    expect(scheduleMaintenance(vehicle.id, overlap, windowForm(70, 80))).rejects.toThrow(path),
+  ]);
+  expect(await db.fleetMaintenanceWindow.count({ where: { vehicleId: vehicle.id } })).toBe(1);
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('maintenance during the service period');
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+  await expect(closeMaintenance(other.id, overlap, closeForm('CANCELED'))).rejects.toThrow('/maintenance');
+  expect(await db.fleetMaintenanceWindow.findUniqueOrThrow({ where: { id: overlap } })).toMatchObject({ outcome: null });
+  await expect(closeMaintenance(vehicle.id, overlap, closeForm('CANCELED'))).rejects.toThrow(path);
+  await expect(scheduleMaintenance(vehicle.id, overlap, windowForm(70, 80))).rejects.toThrow(path);
+  expect(await db.fleetMaintenanceWindow.findUniqueOrThrow({ where: { id: overlap } }))
+    .toMatchObject({ outcome: 'CANCELED', actualCostCents: null, recordedById: admin.id, closedById: admin.id });
+
+  const work = randomUUID();
+  await expect(scheduleMaintenance(vehicle.id, work, windowForm(95, 102))).rejects.toThrow(path);
+  await expect(closeMaintenance(vehicle.id, work, closeForm('COMPLETED', '-1'))).rejects.toThrow('?error=cost');
+  currentUser.mockResolvedValue(driver);
+  await expect(closeMaintenance(vehicle.id, work, closeForm('COMPLETED'))).rejects.toThrow('Unauthorized');
+  currentUser.mockResolvedValue(admin);
+  await expect(closeMaintenance(vehicle.id, work, closeForm('COMPLETED', '42.10'))).rejects.toThrow(path);
+  await expect(closeMaintenance(vehicle.id, work, closeForm('COMPLETED', '50'))).rejects.toThrow(path);
+  expect(await db.fleetMaintenanceWindow.findUniqueOrThrow({ where: { id: work } }))
+    .toMatchObject({ outcome: 'COMPLETED', actualCostCents: 4210, closedById: admin.id });
+
+  await expect(scheduleMaintenance(vehicle.id, randomUUID(), windowForm(100, 130))).rejects.toThrow(path);
+  await acceptDeliveryRequest(order.id, profile.id, db);
+  await expect(scheduleMaintenance(vehicle.id, randomUUID(), windowForm(-1, 130))).rejects.toThrow(path);
+  currentUser.mockResolvedValue(driver);
+  expect((await transition(order.id, 'PICKED_UP')).status).toBe(200);
 });

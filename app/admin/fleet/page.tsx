@@ -52,6 +52,9 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
       {vehicles.map((vehicle) => (
         <OtwCard key={vehicle.id} className="mt-4 p-5">
           <h2 className="mb-3 text-lg font-semibold">{vehicle.code} · {vehicle.label}</h2>
+          <Link className="mb-3 inline-block text-otwGold underline" href={`/admin/fleet/${vehicle.id}/maintenance`}>
+            Manage maintenance
+          </Link>
           <form action={updateFleetVehicle.bind(null, vehicle.id, vehicle.revision)} className="flex flex-wrap items-end gap-4">
             <label className="grid gap-1">Driver
               <select name="driverId" defaultValue={vehicle.driverId ?? ''} className={control}>

@@ -344,3 +344,13 @@ Apply migration 20261218000900_fleet_vehicles before opening the fleet page. Set
 Clean pinned installation succeeded. All 52 migrations replayed on fresh disposable PostgreSQL with no Prisma schema drift. All 137 integrations and 197 unit tests passed. TypeScript and scoped lint passed with five existing warnings in the driver listing. Hosted verification remains pending in the requested Neon project.
 
 The development worktree acquired separate, uncommitted dependency updates while fleet verification was running. The local results describe that worktree and its disposable database. The dependency manifest and lockfile changes are excluded from this fleet commit. GitHub CI independently installs the committed dependency graph.
+
+## Scheduled fleet maintenance
+
+Administrators can schedule UTC downtime for a fleet vehicle, record completion or cancellation, and enter actual maintenance cost on completion. The change history retains the people and times involved. New dispatch assignments lock the vehicle before checking whether the estimated service interval overlaps an open window. Adjacent windows are allowed. Closing a window clears its dispatch restriction and does not change the vehicle's manual status. Existing assignments continue through the ordinary lifecycle. Maintain the manual Maintenance status if a vehicle remains unavailable after a planned window ends.
+
+Migration 20261218001000_fleet_maintenance adds the records and must be applied to an authorized target before deployment. Disabling the requirement for a registered fleet vehicle does not disable downtime enforcement on registered vehicles. To roll back the application, keep the additive migration and preserve the work history. Maintenance costs are recorded operationally and are not posted to the Command expense ledger yet.
+
+All 53 migrations replayed on disposable PostgreSQL with no schema drift. All 138 integrations and 197 unit tests passed. The maintenance regression covers invalid windows, concurrent retries, role denial, cross-vehicle closure, an estimated job overlapping future downtime, adjacent boundaries, canceled/complete outcomes, and cost replay. The development worktree contains unrelated manifest and lockfile edits that were excluded from this commit. CI uses the committed lockfile.
+
+Separately, PR #3 at 352b7b6 reached READY in Vercel Preview dpl_4C8AFeo1gyMB9sg5SdTeFvmGFhHK. Both guest marketing routes rendered on that exact Preview and Fleet still returned a 307 sign-in redirect. The PR remains separate from the authorized production release 040f588.
