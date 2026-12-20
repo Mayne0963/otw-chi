@@ -20,7 +20,7 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 | Referral rewards and customer lifetime value | Missing | Need attribution and reconciled cohorts |
 | Road estimates and margin calculation | In development | otw-profit-routing and engine. Planning fallback and fixed buffer require separate binding quote validation |
 | Industry pages, SEO, instant estimates, savings calculators, lead capture and qualification | In development | marketing, api/otw/estimate and leads. Verify conversion journeys |
-| Acknowledgments, preliminary proposals, recurring recommendations, membership conversion and follow-ups | In development | otw-sales-messages and opportunity logic. Drafts need delivery evidence |
+| Acknowledgments, preliminary proposals, recurring recommendations, membership conversion and follow-ups | In development | otw-sales-messages and opportunity logic. In-account recurring business proposals verified in staging; email and other lifecycle delivery remain open |
 | Consultation scheduling, referral campaigns, feedback, renewal reminders, reengagement and internal opportunity alerts | Missing | Verify each trigger against existing automation and email services |
 | Command collections, contracted MRR, projections, expenses, gross and operating profit, driver pay, outstanding invoices and pipeline | In development | otw-revenue-engine, analytics, earnings. Reconcile source definitions |
 | Command vehicle profitability, acquisition cost, retention, membership metrics, route efficiency, capacity, utilization, alerts and expansion | In development | partial inputs only. Require supported recommendations |
@@ -80,4 +80,4 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Lead intake qualification trust boundary | Staging verified | Hosted 09054f0 verifies public metadata isolation, source rejection, anonymous denial and authenticated source persistence. Pipeline exclusion has PostgreSQL evidence. Hosted admin rendering remains open. |
 
-| Automatic in-account recurring business proposals | Tested | Atomic versioned preparation, saved estimate, owner-only retrieval and no external effects verified in PostgreSQL. Customer page and navigation implemented. Hosted delivery pending; email and full agreement/invoice journey remain open. |
+| Automatic in-account recurring business proposals | Staging verified | Hosted 89599fb passed 18 mobile checks, replay, reload, anonymous denial and second-account isolation. One saved proposal reconciled to its forecast. Email and full agreement/invoice journey remain open. |

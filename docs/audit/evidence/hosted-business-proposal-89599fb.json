@@ -1,0 +1,96 @@
+{
+  "revision": "89599fbfedbd85a388157becfa0c907da7cd0008",
+  "deployment": "dpl_76kbBoNzb3m42zgaHYvMPNzzrisR",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "browser_checks": [
+    {
+      "check": "browser_registration",
+      "passed": true
+    },
+    {
+      "check": "browser_session_customer",
+      "passed": true
+    },
+    {
+      "check": "selected_route_visible",
+      "passed": true
+    },
+    {
+      "check": "inactive_request_accepted",
+      "passed": true
+    },
+    {
+      "check": "no_payment_required",
+      "passed": true
+    },
+    {
+      "check": "proposal_prepared",
+      "passed": true
+    },
+    {
+      "check": "visible_confirmation",
+      "passed": true
+    },
+    {
+      "check": "visible_no_payment_taken",
+      "passed": true
+    },
+    {
+      "check": "automatic_proposal_redirect",
+      "passed": true
+    },
+    {
+      "check": "proposal_visible",
+      "passed": true
+    },
+    {
+      "check": "nonbinding_terms_visible",
+      "passed": true
+    },
+    {
+      "check": "business_name_visible",
+      "passed": true
+    },
+    {
+      "check": "mobile_no_horizontal_overflow",
+      "passed": true
+    },
+    {
+      "check": "hosted_retry_same_proposal",
+      "passed": true
+    },
+    {
+      "check": "proposal_snapshot_survives_reload",
+      "passed": true
+    },
+    {
+      "check": "anonymous_proposal_redirect",
+      "passed": true
+    },
+    {
+      "check": "second_account_created",
+      "passed": true
+    },
+    {
+      "check": "other_account_isolated",
+      "passed": true
+    }
+  ],
+  "database": {
+    "leads": 1,
+    "proposal_version": 1,
+    "proposal_forecast_cents": 10821,
+    "saved_forecast_cents": 10821,
+    "requires_quote_review": true,
+    "frequency": "WEEKLY",
+    "orders": 0,
+    "payments": 0
+  },
+  "CI": "all four workflows passed",
+  "delivery_channel": "authenticated customer account",
+  "external_email": "not sent",
+  "agreement_and_invoice_journey": "unverified"
+}
