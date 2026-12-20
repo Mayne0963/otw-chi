@@ -2,7 +2,7 @@
 
 **2026-12-20 UTC · Audit initiated · Acceptance withheld.**
 
-Production serves 040f58805a3e6db17422d43755e5c24c12f14f01 on dpl_5JZZhXPcC7f35MZ2ZJygXi8w8eac. The starting development revision is c8ea6ce759e1e49fb683553591614f782c489163, with maintenance Preview dpl_8hkv8NG4x5uyQo9jMeRb6Y1CaNY6. PR #3 at 352b7b6 passed guest checks on Preview dpl_4C8AFeo1gyMB9sg5SdTeFvmGFhHK. No project-wide authenticated staging acceptance exists. The designated OTW Neon project has only data-derived branches.
+Production serves 040f58805a3e6db17422d43755e5c24c12f14f01 on dpl_5JZZhXPcC7f35MZ2ZJygXi8w8eac. The starting development revision is c8ea6ce759e1e49fb683553591614f782c489163, with maintenance Preview dpl_8hkv8NG4x5uyQo9jMeRb6Y1CaNY6. PR #3 at 352b7b6 passed guest checks on Preview dpl_4C8AFeo1gyMB9sg5SdTeFvmGFhHK. No project-wide authenticated staging acceptance exists. A new empty database on OTW’s nonproduction branch now supports synthetic hosted tests with a restricted runtime role.
 
 The production browser sweep covered 33 read-only navigations at three widths. FAQ and comparison redirected guests incorrectly. A missing icon also affected PWA precaching. The scoped fixes require an authorized release. Command now reconciles recorded maintenance and mode-verified receipts in isolated tests. Complete operating profit, signed recurring revenue, and comprehensive commercial activation remain open.
 
@@ -15,7 +15,7 @@ The percentages below count only requirements with evidence matching their state
 | Governance | 126 | 0 | 0 | 0 | 0 | 0 | 126 | 0.0% |
 | Readiness | 26 | 0 | 0 | 0 | 0 | 0 | 26 | 0.0% |
 | Infrastructure | 24 | 0 | 0 | 0 | 0 | 0 | 24 | 0.0% |
-| Website | 43 | 2 | 2 | 5 | 0 | 0 | 36 | 4.7% |
+| Website | 43 | 3 | 2 | 5 | 0 | 0 | 35 | 7.0% |
 | Divisions | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 0.0% |
 | OTW Logistics | 14 | 2 | 0 | 0 | 0 | 0 | 12 | 14.3% |
 | OTW Concierge | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0.0% |
@@ -34,7 +34,7 @@ The percentages below count only requirements with evidence matching their state
 | Commercial readiness | 12 | 0 | 0 | 0 | 0 | 0 | 12 | 0.0% |
 | Marketing | 22 | 0 | 0 | 0 | 0 | 0 | 22 | 0.0% |
 | Performance | 18 | 0 | 0 | 1 | 0 | 0 | 17 | 0.0% |
-| Quality assurance | 23 | 5 | 0 | 0 | 0 | 1 | 17 | 21.7% |
+| Quality assurance | 23 | 5 | 0 | 1 | 0 | 0 | 17 | 21.7% |
 | Release | 13 | 1 | 0 | 0 | 0 | 0 | 12 | 7.7% |
 
 Failed rows can also have partial implementation. Rows with no independent implementation evidence remain unassessed.

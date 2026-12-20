@@ -3,7 +3,7 @@
 | Decision | Evidence | State |
 |---|---|---|
 | Public FAQ and comparison release | [PR #3](https://github.com/Mayne0963/otw-chi/pull/3) passed guest Preview checks. | Separate production approval pending. |
-| OTW Neon staging | Requested project has no schema-only branch. Legacy web-access role blocked creation. | Select safe in-project repair or authorize an alternative. |
+| OTW Neon staging | Dedicated empty database and restricted runtime role verified on the OTW nonproduction branch. | Resolved for database testing. Remaining journeys require hosted verification. |
 | Membership sales, dispatch and transportation | Production checkout is unavailable. Audit checks did not initiate live operations. | Explicit authorization required for activation. |
 | Membership benefit changes | Existing terms remain the baseline. | Approve material changes only with economic evidence. |
 | Partner and commercial requirements | Private operating records and complete prior business specifications were unavailable. | Confirm authoritative materials when needed for acceptance. |
