@@ -1,0 +1,54 @@
+{
+  "revision": "bd0432368b2168c3eaf278ad9d51f70f53ec82b6",
+  "deployment": "dpl_7GCCDtxFHe6wYrgncGUykZAxTCFC",
+  "browser_checks": [
+    {
+      "check": "browser_registration",
+      "passed": true
+    },
+    {
+      "check": "browser_session_customer",
+      "passed": true
+    },
+    {
+      "check": "selected_route_visible",
+      "passed": true
+    },
+    {
+      "check": "inactive_request_accepted",
+      "passed": true
+    },
+    {
+      "check": "no_payment_required",
+      "passed": true
+    },
+    {
+      "check": "visible_confirmation",
+      "passed": true
+    },
+    {
+      "check": "visible_no_payment_taken",
+      "passed": true
+    },
+    {
+      "check": "returns_home",
+      "passed": true
+    }
+  ],
+  "snapshot": {
+    "vehicleCentsPerMile": 76,
+    "laborCentsPerHour": 2500,
+    "adminCents": 200,
+    "processingRate": 0.03,
+    "processingFixedCents": 30,
+    "targetMargin": 0.2,
+    "minimumCents": 2499
+  },
+  "estimatedPriceCents": 2499,
+  "routeVerified": false,
+  "status": "PENDING_CONFIRMATION",
+  "orders": 0,
+  "payments": 0,
+  "CI": "four workflows passed",
+  "hosted_custom_override": "unverified"
+}
