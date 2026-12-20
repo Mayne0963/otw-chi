@@ -530,6 +530,7 @@ model DriverProfile {
   navigationSettings DriverNavigationSettings?
   telemetry         DriverTelemetry[]
   availabilityWindows DriverAvailabilityWindow[]
+  complianceReviews DriverComplianceReview[]
 
   // New Extensions
   tierLevel       DriverTier      @default(PROBATION)
@@ -552,6 +553,26 @@ model DriverAvailabilityWindow {
   withdrawnByUserId String?
 
   @@index([driverId, startsAt, endsAt])
+}
+
+enum DriverComplianceKind {
+  LICENSE
+  BACKGROUND_REVIEW
+  TRAINING
+}
+
+model DriverComplianceReview {
+  id              String               @id @default(cuid())
+  driverId        String
+  driver          DriverProfile        @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  kind            DriverComplianceKind
+  expiresAt       DateTime
+  verifiedAt      DateTime             @default(now())
+  verifiedById    String
+  revokedAt       DateTime?
+  revokedById     String?
+
+  @@index([driverId, kind, expiresAt])
 }
 
 model CustomerProfile {

@@ -123,6 +123,14 @@ export default async function AdminDriverDetailPage({
         </Link>
         {data?.driver && (
           <Link
+            href={`/admin/drivers/${resolvedId}/compliance`}
+            className="text-xs px-3 py-2 rounded bg-white/10 hover:bg-white/20 transition-colors"
+          >
+            Manage Compliance
+          </Link>
+        )}
+        {data?.driver && (
+          <Link
             href={`/admin/drivers/${resolvedId}/availability`}
             className="text-xs px-3 py-2 rounded bg-white/10 hover:bg-white/20 transition-colors"
           >

@@ -5,6 +5,7 @@ import { POST as assign } from '@/app/api/app/requests/assign/route';
 import { POST as status } from '@/app/api/app/requests/[id]/status/route';
 import { assignDriverAction, updateRequestAction } from '@/app/admin/requests/actions';
 import { addAvailability, withdrawAvailability } from '@/app/admin/drivers/[id]/availability/actions';
+import { recordCompliance, revokeCompliance } from '@/app/admin/drivers/[id]/compliance/actions';
 import { acceptJob } from '@/app/actions/driver';
 import { acceptDeliveryRequest, markDriverArrived } from '@/lib/driver-lifecycle-core';
 import { db } from './postgres';
@@ -340,4 +341,58 @@ it('enforces continuous availability and audits administrator roster changes', a
   currentUser.mockResolvedValue(driver);
   await expect(withdrawAvailability(profile.id, bridge.id)).rejects.toThrow('Unauthorized');
   expect((await transition(order.id, 'PICKED_UP')).status).toBe(200);
+});
+
+it('requires current reviews through estimated completion and preserves revocation on form replay', async () => {
+  const { driver, profile, otherProfile, order } = await fixture();
+  const admin = { id: randomUUID(), role: 'ADMIN' };
+  const path = `/admin/drivers/${profile.id}/compliance`;
+  const date = (days: number) => new Date(Date.now() + days * 86_400_000);
+  const form = (kind: string, days: number) => {
+    const data = new FormData();
+    data.set('kind', kind);
+    data.set('validThrough', date(days).toISOString().slice(0, 10));
+    return data;
+  };
+  await db.deliveryRequest.update({
+    where: { id: order.id },
+    data: { isScheduled: true, scheduledFor: date(3), dispatchAt: date(-1) },
+  });
+  vi.stubEnv('OTW_DRIVER_REQUIRED_COMPLIANCE', 'LICEENSE');
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('misconfigured');
+  vi.stubEnv('OTW_DRIVER_REQUIRED_COMPLIANCE', 'LICENSE, TRAINING, LICENSE');
+  currentUser.mockResolvedValue(driver);
+  await expect(recordCompliance(profile.id, randomUUID(), form('LICENSE', 7))).rejects.toThrow('Unauthorized');
+  const license = randomUUID();
+  currentUser.mockResolvedValue(admin);
+  await expect(recordCompliance(profile.id, randomUUID(), form('LICENSE', -1))).rejects.toThrow('?error=invalid');
+  await Promise.all([
+    expect(recordCompliance(profile.id, license, form('LICENSE', 7))).rejects.toThrow(path),
+    expect(recordCompliance(profile.id, license, form('LICENSE', 7))).rejects.toThrow(path),
+  ]);
+  expect(await db.driverComplianceReview.count({ where: { driverId: profile.id } })).toBe(1);
+  const shortTraining = randomUUID();
+  await expect(recordCompliance(profile.id, shortTraining, form('TRAINING', 1))).rejects.toThrow(path);
+  await expect(updateRequestAction(adminForm(order.id, 'ASSIGNED', profile.id))).rejects.toThrow('Driver+compliance');
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+
+  const renewedTraining = randomUUID();
+  await expect(recordCompliance(profile.id, renewedTraining, form('TRAINING', 7))).rejects.toThrow(path);
+  await expect(revokeCompliance(otherProfile.id, license)).rejects.toThrow('/compliance');
+  expect(await db.driverComplianceReview.findUnique({ where: { id: license } }))
+    .toMatchObject({ revokedAt: null, verifiedById: admin.id });
+  currentUser.mockResolvedValue(driver);
+  await expect(revokeCompliance(profile.id, license)).rejects.toThrow('Unauthorized');
+  currentUser.mockResolvedValue(admin);
+  await expect(revokeCompliance(profile.id, license)).rejects.toThrow(path);
+  await expect(recordCompliance(profile.id, license, form('LICENSE', 7))).rejects.toThrow(path);
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('Driver compliance');
+  for (const id of [license, shortTraining]) {
+    expect(await db.driverComplianceReview.findUnique({ where: { id } }))
+      .toMatchObject({ revokedAt: expect.any(Date), revokedById: admin.id });
+  }
+  await expect(recordCompliance(profile.id, randomUUID(), form('LICENSE', 7))).rejects.toThrow(path);
+  await acceptDeliveryRequest(order.id, profile.id, db);
+  expect(await db.deliveryRequest.findUnique({ where: { id: order.id } }))
+    .toMatchObject({ assignedDriverId: profile.id, status: 'ASSIGNED' });
 });

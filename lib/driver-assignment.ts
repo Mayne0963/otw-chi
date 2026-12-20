@@ -1,4 +1,5 @@
 import { DeliveryRequestStatus, type Prisma } from '@prisma/client';
+import { parseRequiredDriverCompliance } from './driver-compliance';
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from './delivery-activation';
 import { DISPATCH_PAYMENT_REQUIRED_ERROR, isDispatchBlockedByPayment } from './request-payment';
 
@@ -67,10 +68,10 @@ export async function assertDriverAssignmentEligible(
     throw new DriverAssignmentConflict('Request overage payment is not settled yet');
   }
 
+  const serviceStart = Math.max(now, request.scheduledFor?.getTime() ?? now);
+  const serviceMinutes = Math.max(1, request.estimatedMinutes ?? 0, request.scheduleWindowMinutes);
+  const serviceEnd = serviceStart + serviceMinutes * 60_000;
   if (process.env.OTW_DRIVER_AVAILABILITY_REQUIRED === 'true') {
-    const serviceStart = Math.max(now, request.scheduledFor?.getTime() ?? now);
-    const serviceMinutes = Math.max(1, request.estimatedMinutes ?? 0, request.scheduleWindowMinutes);
-    const serviceEnd = serviceStart + serviceMinutes * 60_000;
     const windows = await tx.driverAvailabilityWindow.findMany({
       where: {
         driverId,
@@ -89,6 +90,24 @@ export async function assertDriverAssignmentEligible(
     }
     if (coveredUntil < serviceEnd) {
       throw new DriverAssignmentConflict('Driver availability does not cover the estimated service period');
+    }
+  }
+
+  const requiredCompliance = parseRequiredDriverCompliance(process.env.OTW_DRIVER_REQUIRED_COMPLIANCE);
+  if (!requiredCompliance) throw new DriverAssignmentConflict('Driver compliance requirements are misconfigured');
+  if (requiredCompliance.length) {
+    const reviews = await tx.driverComplianceReview.findMany({
+      where: {
+        driverId,
+        kind: { in: requiredCompliance },
+        revokedAt: null,
+        expiresAt: { gte: new Date(serviceEnd) },
+      },
+      distinct: ['kind'],
+      select: { kind: true },
+    });
+    if (reviews.length !== requiredCompliance.length) {
+      throw new DriverAssignmentConflict('Driver compliance is incomplete for the estimated service period');
     }
   }
 

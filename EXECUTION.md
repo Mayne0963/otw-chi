@@ -326,3 +326,11 @@ Development revision be12f45 passed all four GitHub workflows and reached READY 
 The existing shared booking transaction can now require driver roster capacity with OTW_SCHEDULED_ROSTER_CAPACITY_REQUIRED. It counts each driver once when active windows cover the full dispatch and service interval. It allows one possible driver per existing overlap and keeps the optional fleet-wide concurrency cap in force. The overlap deduction can reject a booking that dispatch could fit through individual assignment. The feature defaults off and does not allocate drivers or activate services.
 
 Disposable PostgreSQL passed all 135 integrations, including absent and withdrawn coverage, adjacent windows, a single slot across concurrent confirmations, replay, the fixed cap, and staggered overlap. All 197 unit tests passed. No schema change. Authenticated staging remains pending in the requested OTW Neon project.
+
+## Driver compliance and dispatch
+
+The driver profile now links to administrator-managed license, background review and training attestations. The record stores the review type, validity, verifying administrator and closure history. A new review closes the previous review of its type. Replaying its form does not reopen a revoked record. The shared assignment transaction checks every configured review type through estimated service completion. These are administrator attestations. Credential files, provider screening and vehicle compliance remain separate.
+
+Apply migration 20261218000800_driver_compliance before using the page. Set OTW_DRIVER_REQUIRED_COMPLIANCE to the comma-separated review types approved for dispatch. An empty value leaves enforcement off. Invalid values block new assignments until corrected. Clearing the setting rolls back enforcement and preserves review history. Existing assignments still follow the ordinary lifecycle. This setting does not change booking roster counts or independently activate a service.
+
+All 51 migrations replayed on fresh disposable PostgreSQL with no Prisma schema drift. All 136 integrations and 197 unit tests passed. The synthetic regression covers malformed policy, administrator-only writes, concurrent retries, a review expiring before scheduled completion, renewal, cross-driver denial, revocation and replay. Authenticated hosted verification in the requested Neon project remains pending.
