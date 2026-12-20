@@ -21,3 +21,9 @@ Preview 0d733af at dpl_3Lo2QigQNFz2q75DMvmLxNLUdwqX used the isolated OTW applic
 A second synthetic account completed the same flow and submitted a weekly passenger request while that service was inactive. The API returned a preliminary lead, null price and no payment requirement. The retry reused its ID. The application database confirmed one pending lead with zero orders, payments and credit wallets. [Auth evidence](evidence/hosted-auth-0d733af.json) and [authenticated request evidence](evidence/hosted-auth-request-0d733af.json) contain only check names and HTTP outcomes.
 
 The isolated Auth tenant had signup verification emails and webhooks disabled. Only the immutable Preview origin was added to its allowlist. Passwords and cookie jars were temporary. UI interaction, session expiry, controlled recovery delivery and active payment remain independent acceptance gates.
+
+## Hosted mobile browser registration and sign-in
+
+Chrome at 390 by 844 completed the visible signup flow on immutable Preview 0d733af. The resulting customer session survived reload and the admin summary API returned 403. The mobile Menu and Logout controls cleared the session. The visible Login form rejected a wrong password without creating a session, then accepted the correct password. Final logout cleared the session again.
+
+[Browser outcomes](evidence/hosted-browser-auth-0d733af.json) and [customer dashboard screenshot](evidence/hosted-browser-customer-dashboard-0d733af.png) document the completed run. Access used a short-lived Vercel credential restricted to the exact Preview origin. Credentials and cookie state were excluded from evidence. This updates the earlier HTTP-only scope for signup, login and logout. Session expiration, recovery delivery and provider payment remain unverified.

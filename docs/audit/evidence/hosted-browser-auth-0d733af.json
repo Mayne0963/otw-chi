@@ -1,0 +1,50 @@
+[
+  {
+    "check": "browser_registration",
+    "passed": true
+  },
+  {
+    "check": "browser_session_customer",
+    "passed": true
+  },
+  {
+    "check": "reload_restores_session",
+    "passed": true
+  },
+  {
+    "check": "customer_admin_denial",
+    "passed": true
+  },
+  {
+    "check": "ui_logout",
+    "passed": true
+  },
+  {
+    "check": "ui_logout_clears_session",
+    "passed": true
+  },
+  {
+    "check": "ui_wrong_password",
+    "passed": true
+  },
+  {
+    "check": "ui_wrong_password_no_session",
+    "passed": true
+  },
+  {
+    "check": "ui_correct_password",
+    "passed": true
+  },
+  {
+    "check": "ui_login_session",
+    "passed": true
+  },
+  {
+    "check": "ui_logout",
+    "passed": true
+  },
+  {
+    "check": "ui_logout_clears_session",
+    "passed": true
+  }
+]
