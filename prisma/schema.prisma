@@ -312,11 +312,14 @@ model ContactMessage {
   email     String
   message   String
   createdAt DateTime @default(now())
+  admissionSource String?
 
   user      User?    @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([createdAt])
+  @@index([admissionSource, createdAt])
+  @@index([email, createdAt])
 }
 
 model OtwLead {

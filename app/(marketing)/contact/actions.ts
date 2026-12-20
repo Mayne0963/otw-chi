@@ -1,5 +1,7 @@
 'use server';
 
+import { headers } from 'next/headers';
+import { saveContactSubmission } from '@/lib/contact-submission';
 import { randomUUID } from 'node:crypto';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
@@ -41,13 +43,19 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
   const dbUserId = currentUser?.id ?? null;
 
   try {
-    await prisma.contactMessage.createMany({
-      data: { id, userId: dbUserId ?? undefined, email: parsed.data.email, message: parsed.data.message },
-      skipDuplicates: true,
-    });
-    const saved = await prisma.contactMessage.findUniqueOrThrow({ where: { id } });
-    if (saved.userId !== dbUserId || saved.email !== parsed.data.email || saved.message !== parsed.data.message) {
+    const requestHeaders = await headers();
+    const source = process.env.VERCEL === '1' ? requestHeaders.get('x-vercel-forwarded-for') : null;
+    const saved = await saveContactSubmission(prisma, {
+      id, userId: dbUserId, email: parsed.data.email, message: parsed.data.message,
+    }, source);
+    if (saved === 'conflict') {
       return { values: payload, error: 'This submission has changed. Refresh the page before sending a new message.' };
+    }
+    if (saved === 'limited') {
+      return { values: payload, error: 'Too many messages were sent recently. Please try again in an hour.' };
+    }
+    if (saved === 'unavailable') {
+      return { values: payload, error: 'Contact submission is temporarily unavailable. Please try again later.' };
     }
   } catch {
     return { values: payload, error: 'Your message could not be saved. Please try again.' };
