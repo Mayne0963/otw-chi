@@ -628,6 +628,7 @@ model FleetMaintenanceWindow {
   actualCostCents Int?
 
   @@index([vehicleId, startsAt, endsAt])
+  @@index([outcome, closedAt])
 }
 
 model CustomerProfile {
@@ -959,6 +960,7 @@ model PaymentTransaction {
   @@index([userId, createdAt])
   @@index([orderId])
   @@index([businessInvoiceRequestId])
+  @@index([provider, status, currency, createdAt], map: "PaymentTransaction_reporting_idx")
 }
 
 model StripeRefund {

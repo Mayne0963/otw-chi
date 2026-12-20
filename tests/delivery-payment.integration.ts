@@ -76,6 +76,7 @@ async function fixture() {
   const session = {
     id: 'cs_' + neonAuthId,
     mode: 'payment',
+    livemode: false,
     status: 'open',
     payment_status: 'unpaid',
     currency: 'usd',
@@ -197,7 +198,7 @@ describe('request-bound delivery payments', () => {
       expect((await webhook(post(event))).status).toBe(200);
       expect(mocks.notify).toHaveBeenCalledTimes(1);
       expect(await db.paymentTransaction.findMany({ where: { orderId: order.id } })).toMatchObject([
-        { amountCents: 2499, stripeReference: session.payment_intent },
+        { amountCents: 2499, stripeReference: session.payment_intent, metadata: { livemode: false } },
       ]);
     },
   );

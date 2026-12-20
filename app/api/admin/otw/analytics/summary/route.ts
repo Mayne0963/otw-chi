@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import { getPrisma } from '@/lib/db';
 import { requireRole } from '@/lib/auth';
+import { readCommandFinancialEvidence } from '@/lib/command-financial-evidence';
 
 function readAllCount(row: { _count: unknown }): number {
   const count = row._count as { _all?: number } | true | null | undefined;
@@ -49,6 +50,7 @@ export async function GET() {
     loginRequiredCount,
     recentLeads,
     recentEvents,
+    financialEvidence,
   ] = await Promise.all([
     prisma.otwLead.count(),
     prisma.otwLead.groupBy({
@@ -112,6 +114,7 @@ export async function GET() {
         userId: true,
       },
     }),
+    readCommandFinancialEvidence(prisma, new Date()),
   ]);
 
   const leadsByInterestType = toCountMap(
@@ -166,6 +169,7 @@ export async function GET() {
   const command={windowDays:30,truncated:bookingLeads.length>1000,qualifiedLeads:prospects.length,uniqueProspects:pipeline.length,dueFollowUps:open.filter(p=>p.followUpAt && Date.parse(p.followUpAt)<=Date.now()).length,highPriority:open.filter(p=>p.priority==='HIGH').length,forecastCents:open.reduce((s,p)=>s+p.forecastCents,0),forecastProfitCents:open.reduce((s,p)=>s+p.forecastProfitCents,0),prospects:pipeline.sort((a,b)=>b.score-a.score).slice(0,50)};
   return NextResponse.json({
     command,
+    financialEvidence,
     totals: {
       leads: totalLeads,
       events: totalEvents,

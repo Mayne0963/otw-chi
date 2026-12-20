@@ -86,7 +86,7 @@ export async function settleDeliveryCheckout(
       userId: draft.userId,
       orderId: id,
       amountCents: session.amount_total,
-      metadata: { purpose: 'order_payment', stripeCheckoutSessionId: session.id },
+      metadata: { purpose: 'order_payment', stripeCheckoutSessionId: session.id, livemode: session.livemode },
     },
   });
   if (!inserted.count) {

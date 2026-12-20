@@ -304,7 +304,7 @@ async function applyEvent(
         status: input.status ?? 'SUCCEEDED',
         provider: 'STRIPE',
         orderId: input.orderId ?? null,
-        metadata: (input.metadata ?? {}) as Prisma.InputJsonValue,
+        metadata: { ...input.metadata, livemode: event.livemode } as Prisma.InputJsonValue,
       },
     });
     if (result.count) return true;

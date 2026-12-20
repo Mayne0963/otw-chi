@@ -6,8 +6,10 @@ import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwStatPill from '@/components/ui/otw/OtwStatPill';
+import type { CommandFinancialEvidence } from '@/lib/command-financial-evidence';
 
 type SummaryResponse = {
+  financialEvidence?: CommandFinancialEvidence;
   command?: {windowDays:number;truncated:boolean;qualifiedLeads:number;uniqueProspects:number;highPriority:number;dueFollowUps:number;forecastCents:number;forecastProfitCents:number;prospects:Array<{id:string;name:string|null;email:string|null;businessName:string|null;score:number;priority:string;recommendation:string;forecastCents:number;forecastProfitCents:number;requiresQuoteReview:boolean;stage:string;followUpAt:string|null;salesNote:string}>};
   totals: {
     leads: number;
@@ -204,6 +206,46 @@ export default function AdminOtwAnalyticsPage() {
 
       {summary && !loading && !error ? (
         <div className="mt-4 space-y-6">
+          {summary.financialEvidence && <OtwCard className="p-5 sm:p-6">
+            <h2 className="text-lg font-semibold">Recorded receipts and fleet maintenance</h2>
+            <p className="text-sm text-white/70">
+              Last {summary.financialEvidence.windowDays} days. Stripe receipts are gross of fees and refunds.
+              Maintenance costs come from completed work orders.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <OtwStatPill label="Gross live Stripe receipts" value={money(summary.financialEvidence.grossLiveReceiptCents)} tone="gold" />
+              <OtwStatPill label="Recorded maintenance cost" value={money(summary.financialEvidence.maintenance.costCents)} tone="neutral" />
+            </div>
+            {summary.financialEvidence.unclassifiedReceiptCount > 0 && (
+              <p className="mt-3 text-sm text-white/70">
+                Verify the payment mode of {summary.financialEvidence.unclassifiedReceiptCount} receipts totaling {money(summary.financialEvidence.unclassifiedReceiptCents)} before including them in collections.
+              </p>
+            )}
+            {summary.financialEvidence.maintenance.missingCost > 0 && (
+              <p className="mt-3 text-sm text-white/70">
+                {summary.financialEvidence.maintenance.missingCost} completed maintenance records have no amount.
+              </p>
+            )}
+            {summary.financialEvidence.maintenance.byVehicle.length > 0 && (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr><th scope="col">Vehicle</th><th scope="col">Completed</th><th scope="col">Missing cost</th><th scope="col">Recorded cost</th></tr>
+                  </thead>
+                  <tbody>
+                    {summary.financialEvidence.maintenance.byVehicle.map((vehicle) => (
+                      <tr key={vehicle.vehicleId} className="border-t border-white/10">
+                        <th scope="row" className="py-2 font-medium">{vehicle.code}{vehicle.label && ` · ${vehicle.label}`}</th>
+                        <td>{vehicle.completed}</td>
+                        <td>{vehicle.missingCost}</td>
+                        <td>{money(vehicle.costCents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </OtwCard>}
           {summary.command && <OtwCard className="p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Recurring revenue pipeline</h2>
             <p className="text-xs text-white/60">Last 30 days of booking leads. Forecasts, not contracted or collected revenue. Highest forecast per customer email; {summary.command.truncated?'limited to latest 1,000 bookings.':'up to 1,000 bookings.'}</p>

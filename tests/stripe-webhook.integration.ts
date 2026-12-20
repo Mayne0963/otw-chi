@@ -178,7 +178,7 @@ describe('signed Stripe events on PostgreSQL', () => {
 
   it('retries provider failure and rolls back all writes on late DB failure', async () => {
     const { user, invoice } = await fixture();
-    const input = event('invoice.payment_succeeded', invoice);
+    const input = { ...event('invoice.payment_succeeded', invoice), livemode: false };
     retrieve.mockRejectedValueOnce(new Error('Provider unavailable'));
     expect(await deliver(input)).toBe(500);
     failPaymentWrite = true;
@@ -194,7 +194,7 @@ describe('signed Stripe events on PostgreSQL', () => {
       processedAt: expect.any(Date),
     });
     expect(await db.paymentTransaction.findMany({ where: { userId: user.id } })).toMatchObject([
-      { stripeReference: invoice.id, amountCents: 9900 },
+      { stripeReference: invoice.id, amountCents: 9900, metadata: { livemode: false } },
     ]);
     expect(await db.serviceMilesWallet.findUnique({ where: { userId: user.id } })).toMatchObject({
       balanceMiles: 60,
