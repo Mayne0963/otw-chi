@@ -1,7 +1,7 @@
 {
   "name": "OTW Driver",
   "short_name": "OTW Driver",
-  "start_url": "/driver",
+  "start_url": "/driver/dashboard",
   "display": "standalone",
   "background_color": "#0c0c0c",
   "theme_color": "#0c0c0c",

@@ -1,4 +1,4 @@
-const CACHE_NAME = "otw-driver-static-v2";
+const CACHE_NAME = "otw-driver-static-v3";
 const LEGACY_CACHE_PREFIX = "otw-driver-static-";
 const ASSETS = ["/manifest.webmanifest", "/icons/otw-192.svg", "/icons/otw-512.svg"];
 
