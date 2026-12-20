@@ -1,0 +1,67 @@
+[
+  {
+    "check": "anonymous_session",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "registration",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "registered_customer_role",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "customer_admin_denial",
+    "passed": true,
+    "status": 403
+  },
+  {
+    "check": "logout",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "session_cleared",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "wrong_password_rejected",
+    "passed": true,
+    "status": 401
+  },
+  {
+    "check": "wrong_password_creates_no_session",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "correct_password",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "session_restored",
+    "passed": true,
+    "status": 200
+  },
+  {
+    "check": "inactive_service_qualified_request",
+    "passed": true,
+    "status": 201
+  },
+  {
+    "check": "request_retry_same_lead",
+    "passed": true,
+    "status": 201
+  },
+  {
+    "check": "final_logout",
+    "passed": true,
+    "status": 200
+  }
+]

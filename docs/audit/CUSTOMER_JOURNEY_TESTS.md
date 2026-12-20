@@ -13,3 +13,11 @@
 Candidate d47abcd on dpl_Crxpu6Gu8Z5q9xNpBcedM9JXoKMG used the new isolated OTW database and restricted runtime role. The rendered server action accepted two concurrent repeats with HTTP 303 and stored exactly one message and one lead. Five new messages from a second synthetic email were accepted, the sixth returned quota feedback, and a saved submission remained replayable at quota. Database checks confirmed five quota messages and five quota leads. Orders and payments remained zero.
 
 [Replay responses](evidence/hosted-contact-replay-d47abcd.json) and [quota responses](evidence/hosted-contact-quota-d47abcd.json) support this specific hosted contact path. Complete authenticated customer and business journeys remain open.
+
+## Current hosted account and qualified-request checks
+
+Preview 0d733af at dpl_3Lo2QigQNFz2q75DMvmLxNLUdwqX used the isolated OTW application database and the existing isolated Auth tenant. Verification used the normal app HTTP routes and temporary session cookies. A password signup provisioned a CUSTOMER and CustomerProfile. The customer received 403 at the admin summary API. Logout cleared session state. A wrong password received 401 and created no session. Correct login restored the customer identity, and the run ended with logout.
+
+A second synthetic account completed the same flow and submitted a weekly passenger request while that service was inactive. The API returned a preliminary lead, null price and no payment requirement. The retry reused its ID. The application database confirmed one pending lead with zero orders, payments and credit wallets. [Auth evidence](evidence/hosted-auth-0d733af.json) and [authenticated request evidence](evidence/hosted-auth-request-0d733af.json) contain only check names and HTTP outcomes.
+
+The isolated Auth tenant had signup verification emails and webhooks disabled. Only the immutable Preview origin was added to its allowlist. Passwords and cookie jars were temporary. UI interaction, session expiry, controlled recovery delivery and active payment remain independent acceptance gates.
