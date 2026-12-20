@@ -8,3 +8,4 @@
 | DEF-04 | Historical receipts can lack verified test/live mode. | Segregated unclassified amounts. New provider receipts record mode. | Historical reconciliation pending. |
 | DEF-05 | No schema-only test branch in the requested Neon project. | Verified branch metadata and recorded legacy role rejection. Local tests remain isolated. | Hosted staging dependency pending. |
 | DEF-06 | Guest probes to /business, /ride and an unknown path ended at sign-in. | Recorded browser responses. Confirm intended public routes before changing access rules. | Investigation pending. |
+| DEF-07 | Nine visible anonymous booking controls lacked associated labels in the live mobile sample. | Added stable IDs and label associations. Isolated mobile Chromium found all eleven tested controls by label and reached them by Tab, with no unnamed visible controls. | Development; hosted verification pending. |

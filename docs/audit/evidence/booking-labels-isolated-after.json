@@ -1,0 +1,52 @@
+[
+  {
+    "label": "Service Type",
+    "focusable": true
+  },
+  {
+    "label": "Delivery Timing",
+    "focusable": true
+  },
+  {
+    "label": "Date",
+    "focusable": true
+  },
+  {
+    "label": "Time",
+    "focusable": true
+  },
+  {
+    "label": "Pickup Instructions",
+    "focusable": true
+  },
+  {
+    "label": "Dropoff Instructions",
+    "focusable": true
+  },
+  {
+    "label": "Notes (Optional)",
+    "focusable": true
+  },
+  {
+    "label": "Order Name / Confirmation Number",
+    "focusable": true
+  },
+  {
+    "label": "Pickup Code Type",
+    "focusable": true
+  },
+  {
+    "label": "Pickup Code Text",
+    "focusable": true
+  },
+  {
+    "label": "Upload QR / Barcode Screenshot",
+    "focusable": true
+  },
+  {
+    "unnamedVisibleControls": []
+  },
+  {
+    "keyboardMissing": []
+  }
+]

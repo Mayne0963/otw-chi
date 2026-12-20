@@ -987,12 +987,13 @@ export default function OrderPage() {
             {isFoodJobSiteBenefit ? (
               <div className="space-y-4 rounded-lg border border-emerald-400/25 bg-emerald-500/10 p-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
+                  <label htmlFor="booking-job-site-business" className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
                     Job-Site Business
                   </label>
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-100/70" />
                     <Input
+                      id="booking-job-site-business"
                       value={jobSiteBusinessQuery}
                       onChange={(event) => setJobSiteBusinessQuery(event.target.value)}
                       placeholder="Search by business name or saved address"
@@ -1206,8 +1207,9 @@ export default function OrderPage() {
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Service Type</label>
+                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60" htmlFor="booking-service-type">Service Type</label>
                 <Select
+                  id="booking-service-type"
                   value={serviceType}
                   onChange={(event) => {
                     const value = event.target.value as ServiceType;
@@ -1233,10 +1235,11 @@ export default function OrderPage() {
 
             {otwTrueEntitlement ? (
               <div className="space-y-2 rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-3">
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200">
+                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200" htmlFor="booking-otw-true-employee-benefit">
                   OTW True Employee Benefit
                 </label>
                 <Select
+                  id="booking-otw-true-employee-benefit"
                   value={otwTrueBenefitType}
                   onChange={(event) => setOtwTrueBenefitType(event.target.value as OtwTrueBenefitType | '')}
                   className="bg-black/30 text-white"
@@ -1264,10 +1267,11 @@ export default function OrderPage() {
             ) : null}
 
             <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3">
-              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">
+              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60" htmlFor="booking-delivery-timing">
                 Delivery Timing
               </label>
               <Select
+                id="booking-delivery-timing"
                 value={deliveryTiming}
                 onChange={(event) => {
                   const value = event.target.value as 'ASAP' | 'SCHEDULED';
@@ -1286,8 +1290,9 @@ export default function OrderPage() {
               {deliveryTiming === 'SCHEDULED' ? (
                 <div className="grid gap-3 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs text-white/60">Date</label>
+                    <label className="text-xs text-white/60" htmlFor="booking-date">Date</label>
                     <Input
+                      id="booking-date"
                       type="date"
                       value={scheduledDate}
                       min={toLocalDateValue(new Date())}
@@ -1296,8 +1301,9 @@ export default function OrderPage() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs text-white/60">Time</label>
+                    <label className="text-xs text-white/60" htmlFor="booking-time">Time</label>
                     <Input
+                      id="booking-time"
                       type="time"
                       value={scheduledTime}
                       onChange={(event) => setScheduledTime(event.target.value)}
@@ -1311,12 +1317,13 @@ export default function OrderPage() {
             </div>
 
             <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3">
-              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Payment Timing</label>
+              <label htmlFor="booking-payment-timing" className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Payment Timing</label>
               {isCheckingPaymentPolicy ? (
                 <p className="text-xs text-white/60">Checking your plan payment options...</p>
               ) : canChooseMonthlyPayments ? (
                 <div className="space-y-2">
                   <Select
+                    id="booking-payment-timing"
                     value={paymentPreference}
                     onChange={(event) => {
                       const value = event.target.value as PaymentPreference;
@@ -1344,8 +1351,9 @@ export default function OrderPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Pickup Instructions</label>
+              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60" htmlFor="booking-pickup-instructions">Pickup Instructions</label>
               <Textarea
+                id="booking-pickup-instructions"
                 value={pickupInstructions}
                 onChange={(event) => setPickupInstructions(event.target.value)}
                 placeholder="Counter, locker, or handoff details"
@@ -1355,8 +1363,9 @@ export default function OrderPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Dropoff Instructions</label>
+              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60" htmlFor="booking-dropoff-instructions">Dropoff Instructions</label>
               <Textarea
+                id="booking-dropoff-instructions"
                 value={dropoffInstructions}
                 onChange={(event) => setDropoffInstructions(event.target.value)}
                 placeholder="Door, gate code, floor, concierge details"
@@ -1366,8 +1375,9 @@ export default function OrderPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Notes (Optional)</label>
+              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60" htmlFor="booking-notes-optional">Notes (Optional)</label>
               <Textarea
+                id="booking-notes-optional"
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 placeholder="Anything your driver should know"
@@ -1387,8 +1397,9 @@ export default function OrderPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs text-white/60">Order Name / Confirmation Number</label>
+                  <label className="text-xs text-white/60" htmlFor="booking-order-name-confirmation-number">Order Name / Confirmation Number</label>
                   <Input
+                    id="booking-order-name-confirmation-number"
                     value={orderReference}
                     onChange={(event) => setOrderReference(event.target.value)}
                     placeholder="Pickup under Carlton / Order #1234"
@@ -1402,8 +1413,9 @@ export default function OrderPage() {
 
                 <div className="grid gap-3 md:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs text-white/60">Pickup Code Type</label>
+                    <label className="text-xs text-white/60" htmlFor="booking-pickup-code-type">Pickup Code Type</label>
                     <Select
+                      id="booking-pickup-code-type"
                       value={pickupCodeType}
                       onChange={(event) => setPickupCodeType(event.target.value)}
                       className="bg-black/30 text-white"
@@ -1415,8 +1427,9 @@ export default function OrderPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs text-white/60">Pickup Code Text</label>
+                    <label className="text-xs text-white/60" htmlFor="booking-pickup-code-text">Pickup Code Text</label>
                     <Input
+                      id="booking-pickup-code-text"
                       value={pickupCodeText}
                       onChange={(event) => setPickupCodeText(event.target.value)}
                       placeholder="PIN / confirmation code"
@@ -1427,8 +1440,9 @@ export default function OrderPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs text-white/60">Upload QR / Barcode Screenshot</label>
+                  <label className="text-xs text-white/60" htmlFor="booking-upload-qr-barcode-screenshot">Upload QR / Barcode Screenshot</label>
                   <Input
+                    id="booking-upload-qr-barcode-screenshot"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     onChange={(event) => {

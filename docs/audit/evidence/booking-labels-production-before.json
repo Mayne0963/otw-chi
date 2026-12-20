@@ -1,0 +1,170 @@
+[
+  {
+    "path": "/order",
+    "controls": [
+      {
+        "tag": "SELECT",
+        "type": "select-one",
+        "id": "booking-customer-type",
+        "placeholder": null,
+        "visible": true,
+        "label": "Who needs this service?",
+        "aria": null
+      },
+      {
+        "tag": "SELECT",
+        "type": "select-one",
+        "id": "booking-frequency",
+        "placeholder": null,
+        "visible": true,
+        "label": "How often do you need this service?",
+        "aria": null
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "id": "",
+        "placeholder": "Search for an address",
+        "visible": true,
+        "label": "",
+        "aria": "Pickup address"
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "id": "",
+        "placeholder": "Search for an address",
+        "visible": true,
+        "label": "",
+        "aria": "Dropoff address"
+      },
+      {
+        "tag": "SELECT",
+        "type": "select-one",
+        "id": "",
+        "placeholder": null,
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "SELECT",
+        "type": "select-one",
+        "id": "",
+        "placeholder": null,
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "id": "",
+        "placeholder": "Counter, locker, or handoff details",
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "id": "",
+        "placeholder": "Door, gate code, floor, concierge details",
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "id": "",
+        "placeholder": "Anything your driver should know",
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "id": "",
+        "placeholder": "Pickup under Carlton / Order #1234",
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "SELECT",
+        "type": "select-one",
+        "id": "",
+        "placeholder": null,
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "INPUT",
+        "type": "text",
+        "id": "",
+        "placeholder": "PIN / confirmation code",
+        "visible": true,
+        "label": "",
+        "aria": null
+      },
+      {
+        "tag": "INPUT",
+        "type": "file",
+        "id": "",
+        "placeholder": null,
+        "visible": true,
+        "label": "",
+        "aria": null
+      }
+    ]
+  },
+  {
+    "path": "/contact",
+    "controls": [
+      {
+        "tag": "INPUT",
+        "type": "email",
+        "id": "contact-email",
+        "placeholder": null,
+        "visible": true,
+        "label": "Email",
+        "aria": null
+      },
+      {
+        "tag": "TEXTAREA",
+        "type": "textarea",
+        "id": "contact-message",
+        "placeholder": null,
+        "visible": true,
+        "label": "Message",
+        "aria": null
+      }
+    ]
+  },
+  {
+    "path": "/auth/sign-in",
+    "controls": [
+      {
+        "tag": "INPUT",
+        "type": "email",
+        "id": "_R_b4q5fiv5umlb_-form-item",
+        "placeholder": "m@example.com",
+        "visible": true,
+        "label": "Email",
+        "aria": null
+      },
+      {
+        "tag": "INPUT",
+        "type": "password",
+        "id": "_R_j4q5fiv5umlb_-form-item",
+        "placeholder": "Password",
+        "visible": true,
+        "label": "Password",
+        "aria": null
+      }
+    ]
+  }
+]

@@ -55,3 +55,5 @@ Command financial evidence acceptance — for the rolling 30-day report, reconci
 V3 audit sequence — preserve the environment baseline and browser evidence, reconcile each discoverable requirement, resolve reproducible failures, independently exercise the highest-risk customer, business and financial journeys in isolated staging, then review every acceptance gate. The scorecard tracks evidence coverage and leaves unknown requirements in the denominator.
 
 Command refund acceptance — aggregate succeeded platform USD Stripe refunds by provider-created date in the same rolling period as receipt evidence. Preserve test-mode totals separately, exclude pending, failed and connected-account refunds, and display live receipts less recorded refunds with no zero clamp. Verify boundaries, old-payment refunds and negative net movement against synthetic source rows.
+
+Booking accessibility acceptance — visible booking labels identify their native controls, scheduled date and time remain discoverable, and Tab reaches each affected field. Check label and ARIA associations in a live anonymous sample and verify the correction on the committed dependency graph in isolation.

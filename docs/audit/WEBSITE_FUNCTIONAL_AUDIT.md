@@ -9,3 +9,11 @@
 - No uncaught page errors, streamed errors or horizontal overflow over one pixel were observed. Interactive controls, keyboard use, accessibility and venue-specific layout checks remain pending.
 
 [Browser observations](evidence/production-040f588-chromium.json) · [Desktop home](evidence/desktop-home.png) · [Mobile pricing](evidence/mobile-pricing.png) · [Tablet sign-in](evidence/tablet-sign-in.png)
+
+## Booking labels and keyboard access
+
+The follow-up live mobile inspection found nine visible booking controls with no associated label or ARIA name. Contact and sign-in inputs had labels in the same sample. Connected visible booking labels to stable IDs, including conditional schedule, benefit and payment controls. The reviewed public-route middleware correction from PR #3 was incorporated into development so the browser could reach the anonymous booking page reliably.
+
+An isolated checkout used a frozen install of the committed dependencies and synthetic anonymous read responses. Eleven affected controls were found by their labels and focused. Switching to scheduled delivery exposed the labeled date and time inputs. All eleven controls were reached by Tab, and no unnamed visible controls remained in that sampled form. [Live before](evidence/booking-labels-production-before.json) and [isolated after](evidence/booking-labels-isolated-after.json).
+
+All 201 unit tests, TypeScript and scoped lint passed in that isolated checkout, with the existing image warning. The separate uncommitted dependency upgrades in the normal worktree triggered React Compiler lint errors and remain outside this change. Screen reader output, color contrast and authenticated benefit/payment branches remain unverified.
