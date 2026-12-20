@@ -1,0 +1,10 @@
+# Defect and remediation register
+
+| ID | Observed issue | Correction and evidence | Release state |
+|---|---|---|---|
+| DEF-01 | FAQ and comparison redirect guests to sign-in. | PR #3 uses exact public routes and retains cookies without redirect headers. Both rendered on its Preview. Fleet still returns 307. | Production approval pending. |
+| DEF-02 | Missing favicon, missing PWA precache assets and an absent driver manifest launch route. | Restored historical OTW assets, updated the launch route and advanced the cache version. Checked dimensions in the restored SVGs. | Development. Hosted install pending. |
+| DEF-03 | Command omitted actual maintenance cost and mode-verified collections. | Added distinct receipts and completed maintenance totals with source-based reconciliation. | Development. Authenticated hosted verification pending. |
+| DEF-04 | Historical receipts can lack verified test/live mode. | Segregated unclassified amounts. New provider receipts record mode. | Historical reconciliation pending. |
+| DEF-05 | No schema-only test branch in the requested Neon project. | Verified branch metadata and recorded legacy role rejection. Local tests remain isolated. | Hosted staging dependency pending. |
+| DEF-06 | Guest probes to /business, /ride and an unknown path ended at sign-in. | Recorded browser responses. Confirm intended public routes before changing access rules. | Investigation pending. |

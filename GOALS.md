@@ -7,3 +7,7 @@ Deliver the five divisions in CAPABILITIES.md with independent admin activation,
 - Exercise admin service, customer, driver, dispatch and finance management. Verify cross-account and unauthorized denial. Exercise every inactive division in isolation with zero live side effects.
 - Prove each automation delivers once when eligible and never without permission. Record trigger, conditions, action, timing, idempotency key, failure recovery, permissions and audit events per flow.
 - Provide reviewed audit, integrated changes, test artifacts, verified staging revision, production-ready PR, migration, deployment, recovery and operator instructions and remaining decisions. Require explicit production authorization separately.
+
+## V3 independent readiness audit
+
+Maintain the requirement-level matrix and fourteen audit deliverables in docs/audit. Challenge existing claims through live read-only browser checks, isolated transactional journeys and independent source reconciliation. Record exact environments and keep the acceptance certificate withheld until every critical gate is verified.
