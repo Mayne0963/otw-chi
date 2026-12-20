@@ -15,7 +15,7 @@ The percentages below count only requirements with evidence matching their state
 | Governance | 126 | 0 | 0 | 0 | 0 | 0 | 126 | 0.0% |
 | Readiness | 26 | 0 | 0 | 0 | 0 | 0 | 26 | 0.0% |
 | Infrastructure | 24 | 0 | 0 | 0 | 0 | 0 | 24 | 0.0% |
-| Website | 43 | 3 | 2 | 5 | 0 | 0 | 35 | 7.0% |
+| Website | 43 | 4 | 2 | 5 | 0 | 0 | 34 | 9.3% |
 | Divisions | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 0.0% |
 | OTW Logistics | 14 | 2 | 0 | 0 | 0 | 0 | 12 | 14.3% |
 | OTW Concierge | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 0.0% |
@@ -30,7 +30,7 @@ The percentages below count only requirements with evidence matching their state
 | Automation | 36 | 1 | 0 | 0 | 0 | 0 | 35 | 2.8% |
 | Executive administration | 27 | 0 | 0 | 4 | 3 | 0 | 20 | 0.0% |
 | Business intelligence | 14 | 0 | 0 | 0 | 0 | 0 | 14 | 0.0% |
-| Cybersecurity | 42 | 3 | 0 | 1 | 0 | 0 | 38 | 7.1% |
+| Cybersecurity | 42 | 3 | 0 | 2 | 0 | 0 | 37 | 7.1% |
 | Commercial readiness | 12 | 0 | 0 | 0 | 0 | 0 | 12 | 0.0% |
 | Marketing | 22 | 0 | 0 | 0 | 0 | 0 | 22 | 0.0% |
 | Performance | 18 | 0 | 0 | 1 | 0 | 0 | 17 | 0.0% |
