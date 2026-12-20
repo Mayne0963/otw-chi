@@ -47,6 +47,9 @@ it.each([
   ['OTW_DELIVERY_OPERATIONS_ACTIVE', 'true', /OTW_DELIVERY_OPERATIONS_ACTIVE/],
   ['RESEND_API_KEY', 'inherited-fixture', /RESEND_API_KEY/],
   ['SLACK_OTW_REQUESTS_WEBHOOK_URL', 'inherited-fixture', /SLACK_OTW_REQUESTS_WEBHOOK_URL/],
+  ['SLACK_ALERTS_WEBHOOK_URL', 'inherited-fixture', /SLACK_ALERTS_WEBHOOK_URL/],
+  ['SLACK_OTW_WEBHOOK_URL', 'inherited-fixture', /SLACK_OTW_WEBHOOK_URL/],
+  ['SLACK_ORDERS_WEBHOOK_URL', 'inherited-fixture', /SLACK_ORDERS_WEBHOOK_URL/],
 ])('rejects an unsafe staging value for %s', (key, value, expected) => {
   expect(stagingEnvironmentErrors({ ...env, [key]: value }).join(' ')).toMatch(expected);
 });
