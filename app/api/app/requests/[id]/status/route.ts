@@ -139,9 +139,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       );
     }
     const updated = await prisma.$transaction(async (tx) => {
-      if (to === DeliveryRequestStatus.ASSIGNED && request.assignedDriverId) {
-        await assertDriverAssignmentEligible(tx, request.assignedDriverId, request.id);
-      }
+      const fleetVehicleId = to === DeliveryRequestStatus.ASSIGNED && request.assignedDriverId
+        ? await assertDriverAssignmentEligible(tx, request.assignedDriverId, request.id)
+        : undefined;
       if (to === DeliveryRequestStatus.REQUESTED && request.isScheduled) await assertScheduledBookingCapacity(tx, request);
       const now = new Date();
       const transition = await tx.deliveryRequest.updateMany({
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
       if (to === DeliveryRequestStatus.ASSIGNED && request.assignedDriverId) {
         await tx.driverAssignment.create({
-          data: { deliveryRequestId: request.id, driverId: request.assignedDriverId, assignedAt: now },
+          data: { deliveryRequestId: request.id, driverId: request.assignedDriverId, assignedAt: now, fleetVehicleId },
         });
         await createSystemRequestMessage(tx, {
           deliveryRequestId: request.id,

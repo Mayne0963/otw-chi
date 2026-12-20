@@ -111,7 +111,10 @@ export async function assertDriverAssignmentEligible(
     }
   }
 
-  const driver = await tx.driverProfile.findUniqueOrThrow({ where: { id: driverId }, select: { userId: true } });
+  const driver = await tx.driverProfile.findUniqueOrThrow({
+    where: { id: driverId },
+    select: { userId: true, fleetVehicle: { select: { id: true } } },
+  });
   if (driver.userId === request.userId) throw new DriverAssignmentConflict('Drivers cannot accept their own requests');
 
   const quote = request.quoteBreakdown;
@@ -122,6 +125,17 @@ export async function assertDriverAssignmentEligible(
       typeof preferences.lockExpiresAtIso === 'string' && Date.parse(preferences.lockExpiresAtIso) > now) {
     throw new DriverAssignmentConflict('Request is reserved for a preferred driver');
   }
+
+  const vehicleId = driver.fleetVehicle?.id;
+  if (vehicleId) {
+    const [vehicle] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT "status"::text AS status FROM "FleetVehicle" WHERE "id" = ${vehicleId} FOR UPDATE
+    `;
+    if (vehicle?.status !== 'AVAILABLE') throw new DriverAssignmentConflict('Assigned fleet vehicle is unavailable');
+  } else if (process.env.OTW_FLEET_VEHICLE_REQUIRED === 'true') {
+    throw new DriverAssignmentConflict('Driver requires an available fleet vehicle');
+  }
+  return vehicleId;
 }
 
 export class DriverAssignmentConflict extends Error {}

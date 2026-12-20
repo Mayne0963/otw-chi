@@ -322,6 +322,9 @@ export default async function AdminDriversPage() {
         subtitle="Manage driver profiles, status, and performance." 
       />
       
+      <div className="mt-4">
+        <OtwButton href="/admin/fleet">Manage Fleet</OtwButton>
+      </div>
       <div className="mt-6">
         <Suspense fallback={<AdminDriversLoading />}>
           <DriversList />

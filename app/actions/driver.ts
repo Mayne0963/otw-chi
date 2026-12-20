@@ -218,7 +218,7 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
   let updatedRequestId = requestId;
   try {
     const updated = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      await assertDriverAssignmentEligible(tx, driverProfile.id, requestId);
+      const fleetVehicleId = await assertDriverAssignmentEligible(tx, driverProfile.id, requestId);
       const assignedAt = new Date();
       const assignment = await tx.deliveryRequest.updateMany({
         where: { id: requestId, status: 'REQUESTED', assignedDriverId: null },
@@ -235,7 +235,7 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
       const assigned = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: requestId } });
 
       await tx.driverAssignment.create({
-        data: { deliveryRequestId: requestId, driverId: driverProfile.id, assignedAt },
+        data: { fleetVehicleId, deliveryRequestId: requestId, driverId: driverProfile.id, assignedAt },
       });
 
       await createSystemRequestMessage(tx, {

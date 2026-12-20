@@ -130,9 +130,9 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
 
     try {
       await prisma.$transaction(async (tx) => {
-        if (newAssignment && nextDriverId) {
-          await assertDriverAssignmentEligible(tx, nextDriverId, id, DRIVER_ACTIVE_REQUEST_STATUSES.includes(nextStatus));
-        }
+        const fleetVehicleId = newAssignment && nextDriverId
+          ? await assertDriverAssignmentEligible(tx, nextDriverId, id, DRIVER_ACTIVE_REQUEST_STATUSES.includes(nextStatus))
+          : undefined;
         if (statusChanged && nextStatus === 'REQUESTED' && dr.isScheduled) await assertScheduledBookingCapacity(tx, dr);
         const activated = newAssignment && nextStatus === 'ASSIGNED';
         const assignedAt = new Date();
@@ -150,7 +150,7 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
         });
         if (update.count !== 1) throw new StaleAdminRequestError();
         if (activated && nextDriverId) {
-          await tx.driverAssignment.create({ data: { deliveryRequestId: id, driverId: nextDriverId, assignedAt } });
+          await tx.driverAssignment.create({ data: { deliveryRequestId: id, driverId: nextDriverId, assignedAt, fleetVehicleId } });
           await createSystemRequestMessage(tx, {
             deliveryRequestId: id, senderUserId: actor.id, senderRole: actor.role,
             messageText: DRIVER_ASSIGNED_CHAT_OPEN_MESSAGE,

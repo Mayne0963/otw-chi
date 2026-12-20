@@ -334,3 +334,13 @@ The driver profile now links to administrator-managed license, background review
 Apply migration 20261218000800_driver_compliance before using the page. Set OTW_DRIVER_REQUIRED_COMPLIANCE to the comma-separated review types approved for dispatch. An empty value leaves enforcement off. Invalid values block new assignments until corrected. Clearing the setting rolls back enforcement and preserves review history. Existing assignments still follow the ordinary lifecycle. This setting does not change booking roster counts or independently activate a service.
 
 All 51 migrations replayed on fresh disposable PostgreSQL with no Prisma schema drift. All 136 integrations and 197 unit tests passed. The synthetic regression covers malformed policy, administrator-only writes, concurrent retries, a review expiring before scheduled completion, renewal, cross-driver denial, revocation and replay. Authenticated hosted verification in the requested Neon project remains pending.
+
+## Fleet vehicle registry and dispatch attribution
+
+The administrator fleet page registers vehicles by a unique fleet ID, assigns one vehicle to one driver, and records availability, maintenance and retirement with revision and actor history. Transfers lock the current and destination drivers and reject changes involving active deliveries. Marking a vehicle for maintenance blocks new dispatches while existing jobs stay in their ordinary lifecycle. Every new assignment audit records the selected fleet vehicle when present. Transfers preserve the recorded job vehicle.
+
+Apply migration 20261218000900_fleet_vehicles before opening the fleet page. Set OTW_FLEET_VEHICLE_REQUIRED=true only after the roster is assigned and verified. Clearing it permits jobs without a registered vehicle while retaining maintenance and retirement enforcement for assigned vehicles. Retirement requires releasing the driver. No operating costs, inspection records, or planned maintenance work orders are inferred from a status.
+
+Clean pinned installation succeeded. All 52 migrations replayed on fresh disposable PostgreSQL with no Prisma schema drift. All 137 integrations and 197 unit tests passed. TypeScript and scoped lint passed with five existing warnings in the driver listing. Hosted verification remains pending in the requested Neon project.
+
+The development worktree acquired separate, uncommitted dependency updates while fleet verification was running. The local results describe that worktree and its disposable database. The dependency manifest and lockfile changes are excluded from this fleet commit. GitHub CI independently installs the committed dependency graph.

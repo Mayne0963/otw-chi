@@ -6,6 +6,7 @@ import { POST as status } from '@/app/api/app/requests/[id]/status/route';
 import { assignDriverAction, updateRequestAction } from '@/app/admin/requests/actions';
 import { addAvailability, withdrawAvailability } from '@/app/admin/drivers/[id]/availability/actions';
 import { recordCompliance, revokeCompliance } from '@/app/admin/drivers/[id]/compliance/actions';
+import { registerFleetVehicle, updateFleetVehicle } from '@/app/admin/fleet/actions';
 import { acceptJob } from '@/app/actions/driver';
 import { acceptDeliveryRequest, markDriverArrived } from '@/lib/driver-lifecycle-core';
 import { db } from './postgres';
@@ -395,4 +396,64 @@ it('requires current reviews through estimated completion and preserves revocati
   await acceptDeliveryRequest(order.id, profile.id, db);
   expect(await db.deliveryRequest.findUnique({ where: { id: order.id } }))
     .toMatchObject({ assignedDriverId: profile.id, status: 'ASSIGNED' });
+});
+
+it('prevents fleet double assignment and downtime dispatch while retaining the job vehicle snapshot', async () => {
+  const { driver, profile, otherProfile, order } = await fixture();
+  const admin = { id: randomUUID(), role: 'ADMIN' };
+  const path = '/admin/fleet';
+  const registration = (code: string) => {
+    const form = new FormData();
+    form.set('code', code);
+    form.set('label', 'Synthetic vehicle');
+    return form;
+  };
+  const vehicleForm = (driverId: string, status = 'AVAILABLE') => {
+    const form = new FormData();
+    form.set('driverId', driverId);
+    form.set('status', status);
+    return form;
+  };
+  const codes = [randomUUID().toUpperCase().slice(0, 8), randomUUID().toUpperCase().slice(0, 8)];
+  currentUser.mockResolvedValue(driver);
+  await expect(registerFleetVehicle(registration(codes[0]))).rejects.toThrow('Unauthorized');
+
+  vi.stubEnv('OTW_FLEET_VEHICLE_REQUIRED', 'true');
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('requires an available fleet vehicle');
+  currentUser.mockResolvedValue(admin);
+  await Promise.all([codes[0], codes[0], codes[1]].map((code) =>
+    expect(registerFleetVehicle(registration(code))).rejects.toThrow(path)));
+  const duplicate = registration(codes[0]);
+  duplicate.set('label', 'Different synthetic vehicle');
+  await expect(registerFleetVehicle(duplicate)).rejects.toThrow('?error=duplicateCode');
+  const vehicles = await db.fleetVehicle.findMany({ where: { code: { in: codes } } });
+  expect(vehicles).toHaveLength(2);
+
+  const outcomes = await Promise.allSettled(vehicles.map((vehicle) =>
+    updateFleetVehicle(vehicle.id, vehicle.revision, vehicleForm(profile.id))));
+  expect(outcomes.map((result) => result.status === 'rejected' ? result.reason.message : 'no redirect').sort())
+    .toEqual([path, path + '?error=alreadyAssigned']);
+  const vehicle = await db.fleetVehicle.findUniqueOrThrow({ where: { driverId: profile.id } });
+  expect(await db.fleetVehicleChange.findMany({ where: { vehicleId: vehicle.id }, orderBy: { revision: 'asc' } }))
+    .toMatchObject([{ revision: 0, actorId: admin.id, driverId: null }, { revision: 1, actorId: admin.id, driverId: profile.id }]);
+
+  await expect(updateFleetVehicle(vehicle.id, vehicle.revision, vehicleForm(profile.id, 'MAINTENANCE')))
+    .rejects.toThrow(path);
+  await expect(acceptDeliveryRequest(order.id, profile.id, db)).rejects.toThrow('fleet vehicle is unavailable');
+  expect(await db.driverAssignment.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+  await expect(updateFleetVehicle(vehicle.id, 1, vehicleForm(profile.id))).rejects.toThrow('?error=stale');
+  await expect(updateFleetVehicle(vehicle.id, 2, vehicleForm(profile.id))).rejects.toThrow(path);
+
+  await acceptDeliveryRequest(order.id, profile.id, db);
+  await expect(updateFleetVehicle(vehicle.id, 3, vehicleForm(otherProfile.id))).rejects.toThrow('?error=busy');
+  await expect(updateFleetVehicle(vehicle.id, 3, vehicleForm(profile.id, 'MAINTENANCE'))).rejects.toThrow(path);
+  currentUser.mockResolvedValue(driver);
+  expect((await transition(order.id, 'PICKED_UP')).status).toBe(200);
+  await db.deliveryRequest.update({ where: { id: order.id }, data: { status: 'DELIVERED' } });
+  currentUser.mockResolvedValue(admin);
+  await expect(updateFleetVehicle(vehicle.id, 4, vehicleForm(otherProfile.id))).rejects.toThrow(path);
+  expect(await db.driverAssignment.findFirst({ where: { deliveryRequestId: order.id } }))
+    .toMatchObject({ driverId: profile.id, fleetVehicleId: vehicle.id });
+  expect(await db.fleetVehicle.findUnique({ where: { id: vehicle.id } }))
+    .toMatchObject({ driverId: otherProfile.id });
 });

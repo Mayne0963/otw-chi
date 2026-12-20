@@ -531,6 +531,7 @@ model DriverProfile {
   telemetry         DriverTelemetry[]
   availabilityWindows DriverAvailabilityWindow[]
   complianceReviews DriverComplianceReview[]
+  fleetVehicle      FleetVehicle?
 
   // New Extensions
   tierLevel       DriverTier      @default(PROBATION)
@@ -573,6 +574,37 @@ model DriverComplianceReview {
   revokedById     String?
 
   @@index([driverId, kind, expiresAt])
+}
+
+enum FleetVehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  RETIRED
+}
+
+model FleetVehicle {
+  id          String             @id @default(cuid())
+  code        String             @unique
+  label       String
+  status      FleetVehicleStatus @default(AVAILABLE)
+  driverId    String?            @unique
+  driver      DriverProfile?     @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  revision    Int                @default(0)
+  changes     FleetVehicleChange[]
+  assignments DriverAssignment[]
+}
+
+model FleetVehicleChange {
+  id          String             @id @default(cuid())
+  vehicleId   String
+  vehicle     FleetVehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId    String?
+  status      FleetVehicleStatus
+  revision    Int
+  actorId     String
+  recordedAt  DateTime           @default(now())
+
+  @@unique([vehicleId, revision])
 }
 
 model CustomerProfile {
@@ -996,6 +1028,8 @@ model DriverAssignment {
   id         String   @id @default(cuid())
   driverId   String
   deliveryRequestId String?
+  fleetVehicleId String?
+  fleetVehicle FleetVehicle? @relation(fields: [fleetVehicleId], references: [id], onDelete: Restrict)
   assignedAt DateTime @default(now())
   
   deliveryRequest DeliveryRequest? @relation(fields: [deliveryRequestId], references: [id])
@@ -1003,6 +1037,7 @@ model DriverAssignment {
 
   @@index([driverId])
   @@index([deliveryRequestId])
+  @@index([fleetVehicleId])
 }
 
 model DriverLocationPing {

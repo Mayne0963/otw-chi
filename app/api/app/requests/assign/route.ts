@@ -99,7 +99,7 @@ export async function POST(req: Request) {
       );
     }
     const updated = await prisma.$transaction(async (tx) => {
-      await assertDriverAssignmentEligible(tx, driverProfile.id, request.id);
+      const fleetVehicleId = await assertDriverAssignmentEligible(tx, driverProfile.id, request.id);
       const assignedAt = new Date();
       const assignment = await tx.deliveryRequest.updateMany({
         where: { id: request.id, status: 'REQUESTED', assignedDriverId: null },
@@ -116,7 +116,7 @@ export async function POST(req: Request) {
       const assigned = await tx.deliveryRequest.findUniqueOrThrow({ where: { id: request.id } });
 
       await tx.driverAssignment.create({
-        data: { deliveryRequestId: request.id, driverId: driverProfile.id, assignedAt },
+        data: { fleetVehicleId, deliveryRequestId: request.id, driverId: driverProfile.id, assignedAt },
       });
 
       await createSystemRequestMessage(tx, {

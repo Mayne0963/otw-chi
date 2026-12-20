@@ -63,7 +63,7 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
     if (request.userId === driverProfile.userId) {
       throw new Error('Drivers cannot accept their own requests');
     }
-    await assertDriverAssignmentEligible(tx, driverId, requestId);
+    const fleetVehicleId = await assertDriverAssignmentEligible(tx, driverId, requestId);
 
     const now = new Date();
     const assignment = await tx.deliveryRequest.updateMany({
@@ -103,6 +103,7 @@ export async function acceptDeliveryRequest(requestId: string, driverId: string,
 
     await tx.driverAssignment.create({
       data: {
+        fleetVehicleId,
         deliveryRequestId: requestId,
         driverId,
         assignedAt: now,
