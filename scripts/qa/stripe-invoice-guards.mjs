@@ -2,7 +2,7 @@ import { stagingEnvironmentErrors } from '../staging-env.mjs';
 
 export const invoiceEvents = ['invoice_payment.paid', 'invoice.payment_succeeded', 'invoice.paid'];
 
-export function verifyQaEnvironment(env, deployment, now = Date.now()) {
+export function verifyPreviewDeployment(env, deployment) {
   const target = new URL(env.OTW_QA_PREVIEW_URL);
   if (target.protocol !== 'https:' || !target.hostname.endsWith('.vercel.app') || target.username || target.password ||
       target.port || target.pathname !== '/' || target.search || target.hash ||
@@ -10,6 +10,11 @@ export function verifyQaEnvironment(env, deployment, now = Date.now()) {
       deployment.id !== env.OTW_QA_DEPLOYMENT_ID || deployment.url !== target.hostname) {
     throw new Error('unexpected_preview_deployment');
   }
+  return target.origin;
+}
+
+export function verifyQaEnvironment(env, deployment, now = Date.now()) {
+  const origin = verifyPreviewDeployment(env, deployment);
   if (env.OTW_STAGING_DB_NAME !== 'otw_synthetic_staging' || env.OTW_SYNTHETIC_STAGING !== 'true' ||
       (env.VERCEL_ENV && env.VERCEL_ENV !== 'preview') || !env.VERCEL_OIDC_TOKEN || !env.STRIPE_WEBHOOK_SECRET ||
       !/^(sk|rk|rkcs)_test_/.test(env.STRIPE_SECRET_KEY ?? '') ||
@@ -19,7 +24,7 @@ export function verifyQaEnvironment(env, deployment, now = Date.now()) {
   const errors = stagingEnvironmentErrors({ ...env, VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001' });
   if (errors.length) throw new Error('unsafe_staging_bindings');
   if (!/^in_[A-Za-z0-9]+$/.test(env.OTW_QA_INVOICE_ID ?? '')) throw new Error('invalid_fixture_invoice');
-  return target.origin;
+  return origin;
 }
 
 export function verifyInvoiceFixture(delivery, invoice, customer) {
