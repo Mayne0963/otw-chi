@@ -58,6 +58,15 @@ async function fixture(status: 'REVIEWED' | 'PENDING' = 'REVIEWED', planName = '
   return { id: request.id, draft, completed, load };
 }
 
+it.each([
+  ['US', 'US'], [' us ', 'US'], ['United States', 'US'], ['CA', 'CA'], ['Canada', 'CA'], ['OTHER', undefined],
+])('preserves supported country %s on the provider customer', async (input, expected) => {
+  const { id } = await fixture();
+  await db.businessMembershipInvoiceRequest.update({ where: { id }, data: { primaryBusinessCountry: input } });
+  expect(await prepareBusinessMembershipDraft(id, false)).toBe('ready');
+  expect(provider.customer).toHaveBeenCalledWith(expect.objectContaining({ address: expect.objectContaining({ country: expected }) }), expect.anything());
+});
+
 it('reserves one reviewed draft despite concurrent starts and excludes unrelated invoice items', async () => {
   const { id, draft, load } = await fixture();
   const results = await Promise.all(Array.from({ length: 3 }, () => prepareBusinessMembershipDraft(id, false)));

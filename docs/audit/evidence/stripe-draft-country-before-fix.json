@@ -1,0 +1,19 @@
+{
+  "revision": "22325a964eadfc0f0397e4d350f50ca0c6533ac4",
+  "requestCountry": "US",
+  "stripeCustomerCountry": null,
+  "stripeInvoice": {
+    "status": "draft",
+    "livemode": false,
+    "total": 69900,
+    "auto_advance": false
+  },
+  "hosted_agreement": "not reached",
+  "cause": "ambiguous terms selector",
+  "fix_validation": {
+    "focused_integrations": 18,
+    "typescript": "passed",
+    "scoped_lint": "passed"
+  },
+  "production_changed": false
+}

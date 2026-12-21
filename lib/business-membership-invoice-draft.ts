@@ -2,6 +2,7 @@ import type Stripe from 'stripe';
 import { getPrisma } from '@/lib/db';
 import { getBusinessMembershipInvoicePlanConfig } from '@/lib/business-membership-invoice';
 import { getStripe } from '@/lib/stripe';
+import { BUSINESS_COUNTRY_LABELS, BUSINESS_COUNTRY_VALUES } from '@/lib/business-membership-profile';
 
 const pendingTestWorkflow = 'STRIPE_DRAFT_PENDING_TEST';
 const pendingLiveWorkflow = 'STRIPE_DRAFT_PENDING_LIVE';
@@ -73,6 +74,9 @@ export async function prepareBusinessMembershipDraft(requestId: string, resume: 
   let invoiceId = request.stripeInvoiceId;
   try {
     const stripe = getStripe();
+    const requestedCountry = request.primaryBusinessCountry.trim().toUpperCase();
+    const country = BUSINESS_COUNTRY_VALUES.find(value => value !== 'OTHER' &&
+      (value === requestedCountry || BUSINESS_COUNTRY_LABELS[value].toUpperCase() === requestedCountry));
     const customer = await stripe.customers.create({
       email: request.primaryContactEmail, name: request.primaryContactFullName,
       phone: request.primaryContactPhone,
@@ -81,7 +85,7 @@ export async function prepareBusinessMembershipDraft(requestId: string, resume: 
         city: request.primaryBusinessCity,
         state: request.primaryBusinessStateProvince,
         postal_code: request.primaryBusinessPostalCode,
-        country: request.primaryBusinessCountry.trim().toUpperCase() === 'UNITED STATES' ? 'US' : undefined,
+        country,
       },
       metadata,
     }, key('customer'));

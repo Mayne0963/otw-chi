@@ -35,3 +35,11 @@ After applying migration 20261218000400_business_invoice_reconciliation, subscri
 For a released invoice, the customer and admin agreement views show verified Stripe gross receipts and, when different, the paid amount reported by the invoice. Each funded allocation is identified by its Stripe invoice payment reference and linked to its funding intent or charge. Out-of-band records contribute only to the provider-reported amount. Use Stripe's balance records to reconcile fees, refunds, cash timing and payouts. The reconciliation path does not activate memberships, contact customers or initiate payment.
 
 For replay, inspect the signed event, local delivery, accepted agreement, invoice and allocated payment source. Provider failures or conflicting references leave the event uncommitted so the same event can retry. Review legacy invoices and previously processed webhook events separately before relying on complete historical totals.
+
+## Country preservation
+
+Provider customer creation now uses the existing business country catalog for both ISO codes and legacy display labels. Previously only the legacy United States label was translated, dropping current US values and other supported countries. OTHER remains unspecified. For an interrupted draft begun before this correction, inspect the existing customer and Stripe idempotency history before resuming, because changed creation parameters can conflict with an earlier key. Do not bypass the conflict with a new key or duplicate invoice.
+
+The first real hosted draft test verified sandbox mode, amount and disabled automatic advancement, and exposed the missing country. Agreement and release verification paused at a browser selector ambiguity before publication. The corrected country path requires a new hosted verification.
+
+Automatic invoice advancement remains disabled during preparation and finalization. Stripe documents that this disables automatic invoice emails and reminders in its [advancement feature comparison](https://docs.stripe.com/invoicing/integration/automatic-advancement-collection). The application does not call the invoice email-send operation in this path.
