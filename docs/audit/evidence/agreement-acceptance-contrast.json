@@ -1,0 +1,38 @@
+{
+  "scope": "local corrected acceptance text only",
+  "themes": [
+    {
+      "theme": "light",
+      "foreground": [
+        4,
+        120,
+        87
+      ],
+      "background": [
+        254.70588235294116,
+        254.6078431372549,
+        254.31372549019608
+      ],
+      "contrast": 5.465653695695598,
+      "singularTerm": true
+    },
+    {
+      "theme": "dark",
+      "foreground": [
+        110,
+        231,
+        183
+      ],
+      "background": [
+        17.509803921568626,
+        17.509803921568626,
+        17.509803921568626
+      ],
+      "contrast": 12.338699056479062,
+      "singularTerm": true
+    }
+  ],
+  "invoice_hold_page_tests": 3,
+  "typescript": "passed",
+  "scoped_lint": "passed"
+}

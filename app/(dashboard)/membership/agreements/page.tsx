@@ -11,6 +11,7 @@ import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwButton from '@/components/ui/otw/OtwButton';
 import BusinessInvoicePaymentSummary from '@/components/membership/BusinessInvoicePaymentSummary';
 import BusinessAgreementTerms from '@/components/membership/BusinessAgreementTerms';
+import { businessInvoiceDeliveryActive } from '@/lib/business-membership-invoice-delivery';
 
 const messages = {
   accepted: 'Agreement acceptance recorded.',
@@ -73,9 +74,9 @@ export default async function BusinessAgreementsPage({ searchParams }: { searchP
             <BusinessAgreementTerms agreement={agreement} />
             {delivery && (
               <>
-                <a href={`/api/membership/business-invoices/${encodeURIComponent(id)}`} rel="noreferrer" className="inline-block underline">
+                {businessInvoiceDeliveryActive() ? <a href={`/api/membership/business-invoices/${encodeURIComponent(id)}`} rel="noreferrer" className="inline-block underline">
                   Open {testMode ? 'test ' : ''}invoice in Stripe
-                </a>
+                </a> : <p>Invoice access is temporarily unavailable.</p>}
                 <BusinessInvoicePaymentSummary providerPaidCents={delivery.providerPaidCents}
                   verifiedCents={totals.get(id) ?? 0} reconciledAt={delivery.reconciledAt} />
               </>

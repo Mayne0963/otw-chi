@@ -1,0 +1,178 @@
+{
+  "revision": "3e2367e15ca0cbf50e360c4ba10a8f30ce4d70a6",
+  "deployment": "dpl_61AgPaKXTcMzYVd38LP3qA3wFVmY",
+  "browser_checks": [
+    {
+      "check": "browser_registration",
+      "passed": true
+    },
+    {
+      "check": "browser_session_customer",
+      "passed": true
+    },
+    {
+      "check": "selected_route_visible",
+      "passed": true
+    },
+    {
+      "check": "inactive_request_accepted",
+      "passed": true
+    },
+    {
+      "check": "no_payment_required",
+      "passed": true
+    },
+    {
+      "check": "proposal_prepared",
+      "passed": true
+    },
+    {
+      "check": "visible_confirmation",
+      "passed": true
+    },
+    {
+      "check": "visible_no_payment_taken",
+      "passed": true
+    },
+    {
+      "check": "automatic_proposal_redirect",
+      "passed": true
+    },
+    {
+      "check": "proposal_visible",
+      "passed": true
+    },
+    {
+      "check": "nonbinding_terms_visible",
+      "passed": true
+    },
+    {
+      "check": "business_name_visible",
+      "passed": true
+    },
+    {
+      "check": "mobile_no_horizontal_overflow",
+      "passed": true
+    },
+    {
+      "check": "hosted_retry_same_proposal",
+      "passed": true
+    },
+    {
+      "check": "proposal_snapshot_survives_reload",
+      "passed": true
+    },
+    {
+      "check": "proposal_source_in_plan_options",
+      "passed": true
+    },
+    {
+      "check": "visible_form_linked_review_received",
+      "passed": true
+    },
+    {
+      "check": "review_confirmation_visible",
+      "passed": true
+    },
+    {
+      "check": "linked_review_replay_same_id",
+      "passed": true
+    },
+    {
+      "check": "changed_plan_retry_rejected",
+      "passed": true
+    },
+    {
+      "check": "customer_pending_review_status",
+      "passed": true
+    },
+    {
+      "check": "admin_reviewed_visible_request",
+      "passed": true
+    },
+    {
+      "check": "real_sandbox_stripe_draft_verified",
+      "passed": true
+    },
+    {
+      "check": "admin_published_test_agreement",
+      "passed": true
+    },
+    {
+      "check": "owner_can_review_test_terms",
+      "passed": true
+    },
+    {
+      "check": "owner_test_agreement_accepted",
+      "passed": true
+    },
+    {
+      "check": "admin_released_test_invoice_to_account",
+      "passed": true
+    },
+    {
+      "check": "owner_test_invoice_link_visible",
+      "passed": true
+    },
+    {
+      "check": "owner_invoice_redirect_valid",
+      "passed": true
+    },
+    {
+      "check": "anonymous_proposal_redirect",
+      "passed": true
+    },
+    {
+      "check": "anonymous_source_link_denied",
+      "passed": true
+    },
+    {
+      "check": "second_account_created",
+      "passed": true
+    },
+    {
+      "check": "other_account_isolated",
+      "passed": true
+    },
+    {
+      "check": "other_account_source_link_denied",
+      "passed": true
+    },
+    {
+      "check": "other_account_invoice_denied",
+      "passed": true
+    }
+  ],
+  "provider": {
+    "invoiceStatus": "open",
+    "livemode": false,
+    "total": 69900,
+    "amountPaid": 0,
+    "auto_advance": false,
+    "collection_method": "send_invoice",
+    "customerCountry": "US",
+    "hostedInvoiceAvailable": true,
+    "hostedPageStatus": 200,
+    "hostedAmountVisible": true,
+    "testLabelVisible": false
+  },
+  "database": {
+    "agreementTestMode": true,
+    "version": 1,
+    "monthlyAmountCents": 69900,
+    "termMonths": 1,
+    "ownerAccepted": true,
+    "ownerMatches": true,
+    "releaseLivemode": false,
+    "released": true,
+    "releaseCount": 1,
+    "payments": 0,
+    "orders": 0,
+    "memberships": 0
+  },
+  "CI": "all four workflows passed",
+  "temporaryPreviewControls": "restored false for subsequent builds",
+  "privateSessionFiles": "removed after success",
+  "production_changed": false,
+  "payment_collection": "unverified"
+}

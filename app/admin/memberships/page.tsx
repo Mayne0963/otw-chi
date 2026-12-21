@@ -392,6 +392,7 @@ async function getMembershipsData() {
       }),
       prisma.businessMembershipInvoiceRequest.findMany({
         include: {
+          invoiceDelivery: { select: { releasedAt: true, livemode: true } },
           user: {
             select: {
               id: true,
@@ -721,6 +722,16 @@ function InvoiceRequestStatusPill({ status }: { status: BusinessInvoiceRequestRo
 
 function InvoiceWorkflowSummary({ request }: { request: BusinessInvoiceRequestRow }) {
   const planConfig = getBusinessMembershipInvoicePlanConfig(request.planName);
+
+  if (request.invoiceDelivery?.releasedAt && request.stripeInvoiceId) {
+    return <div className="min-w-[220px] space-y-1 text-xs text-white/60">
+      <div className="font-medium text-white">{request.invoiceDelivery.livemode ? 'Invoice release recorded' : 'Test invoice release recorded'}</div>
+      <div>{planConfig.billingLabel}</div>
+      <div className="font-mono">{request.stripeInvoiceId}</div>
+      <div>Released {formatDistanceSafe(request.invoiceDelivery.releasedAt)}</div>
+      <div>Release does not confirm payment.</div>
+    </div>;
+  }
 
   if (request.invoiceWorkflowType === 'STRIPE_DRAFT_READY' || businessStripeDraftPending(request.invoiceWorkflowType)) {
     return (
