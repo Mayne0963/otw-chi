@@ -8,6 +8,8 @@ The production browser sweep covered 33 read-only navigations at three widths. F
 
 ## Evidence coverage
 
+The table below is the initial 2026-12-20 snapshot, not a recalculated current score. Subsequent scoped findings and verification are recorded in the requirement matrix and linked reports. On 7f49b68, paired mobile/desktop 27-check password journeys passed with independent logout reconciliation. Hosted road-priced booking remains held by missing Preview routing configuration and an unauthorized local HERE key (HTTP 401). Recovery delivery and provider expiry are still open. No project-wide acceptance is granted by this follow-up.
+
 The percentages below count only requirements with evidence matching their stated scope. Unassessed rows remain in the denominator. This is coverage of the captured requirements, not a commercial readiness score. See the [requirements matrix](REQUIREMENTS_TRACEABILITY.md), [defect register](DEFECT_AND_REMEDIATION_REGISTER.md) and [owner decisions](OWNER_DECISIONS.md).
 
 | Category | Authorized rows | Verified | Failed | Partial | Missing | Blocked | Unassessed | Verified coverage |

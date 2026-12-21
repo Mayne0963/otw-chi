@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync, chmodSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { stagingEnvironmentErrors } from '../staging-env.mjs';
-import { faqContrastSamples, protectedBrowserRequest, verifyBrowserDeployment } from './browser-auth-guards.mjs';
+import { browserViewport, faqContrastSamples, protectedBrowserRequest, verifyBrowserDeployment } from './browser-auth-guards.mjs';
 
 const env = process.env;
 const exec = promisify(execFile);
@@ -44,6 +44,7 @@ function save() {
 
 async function run() {
   if (process.versions.node.split('.')[0] !== '22') throw new Error('node_22_required');
+  report.viewport = browserViewport(env.OTW_QA_VIEWPORT);
   if (!isAbsolute(env.OTW_QA_RESULT_FILE ?? '')) throw new Error('absolute_result_file_required');
   report.stage = 'inspect_preview';
   if (!save()) throw new Error('qa_artifact_write_failed');
@@ -97,7 +98,7 @@ async function run() {
   await page.locator('summary').first().focus();
   await page.keyboard.press('Enter');
   check('faq_keyboard_disclosure', await page.locator('details').first().getAttribute('open') !== null);
-  check('faq_mobile_width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  check('faq_viewport_width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const initialDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
   report.contrast = {};
   for (const mode of ['light', 'dark']) {
@@ -133,11 +134,12 @@ async function run() {
   check('reload_restores_session', (await account()).user?.email === email);
   const admin = await page.evaluate(async () => (await fetch('/api/admin/otw/analytics/summary')).status);
   check('customer_admin_denied', admin === 403);
-  check('mobile_width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  check('dashboard_viewport_width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const logout = async () => {
     await page.goto(origin + '/dashboard', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1000);
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    if (await menu.isVisible()) await menu.click();
     const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sign-out')).catch(() => null);
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     check('browser_logout', (await response)?.status() === 200);
@@ -188,7 +190,11 @@ catch (error) {
     // Detach first: background resources can remain active after the journey.
     // Their callbacks catch errors locally, including cancellation on close.
     closing = true;
+    report.stage = 'detach_routes';
+    save();
     if (context) await context.unrouteAll({ behavior: 'ignoreErrors' });
+    report.stage = 'close_browser';
+    save();
     if (browser) await browser.close();
   } catch { report.teardownFailed = true; }
   try { if (bookingState) await bookingState.db.$disconnect(); }

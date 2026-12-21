@@ -1,5 +1,11 @@
 import { verifyPreviewDeployment } from './stripe-invoice-guards.mjs';
 
+export function browserViewport(name = 'mobile') {
+  if (name === 'mobile') return { width: 390, height: 844 };
+  if (name === 'desktop') return { width: 1440, height: 900 };
+  throw new Error('unsupported_qa_viewport');
+}
+
 export function verifyBrowserDeployment(env, deployment, metadata) {
   const origin = verifyPreviewDeployment(env, deployment);
   if (!/^[a-f0-9]{40}$/.test(env.OTW_QA_EXPECTED_SHA ?? '') || metadata.id !== deployment.id ||

@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { protectedBrowserRequest, verifyBrowserDeployment } from './browser-auth-guards.mjs';
+import { browserViewport, protectedBrowserRequest, verifyBrowserDeployment } from './browser-auth-guards.mjs';
+
+test('selects explicit mobile and desktop viewports and rejects unsupported modes', () => {
+  assert.deepEqual(browserViewport(), { width: 390, height: 844 });
+  assert.deepEqual(browserViewport('mobile'), browserViewport());
+  assert.deepEqual(browserViewport('desktop'), { width: 1440, height: 900 });
+  for (const name of ['', 'wide', 'Desktop', 'production']) assert.throws(() => browserViewport(name), /unsupported_qa_viewport/);
+});
 
 const env = { OTW_QA_PREVIEW_URL: 'https://otw-fixture.vercel.app', OTW_QA_DEPLOYMENT_ID: 'dpl_fixture', OTW_QA_EXPECTED_SHA: 'a'.repeat(40) };
 const deployment = { id: 'dpl_fixture', name: 'otw-chi', target: 'preview', readyState: 'READY', url: 'otw-fixture.vercel.app', builds: [{ output: [{ path: '_middleware', lambda: { runtime: 'nodejs22.x' } }, { path: 'index', lambda: { runtime: 'nodejs22.x' } }] }] };
