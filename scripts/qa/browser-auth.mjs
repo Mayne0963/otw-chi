@@ -2,10 +2,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
-import { writeFile, chmod } from 'node:fs/promises';
+import { writeFileSync, chmodSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { stagingEnvironmentErrors } from '../staging-env.mjs';
-import { protectedBrowserRequest, verifyBrowserDeployment } from './browser-auth-guards.mjs';
+import { faqContrastSamples, protectedBrowserRequest, verifyBrowserDeployment } from './browser-auth-guards.mjs';
 
 const env = process.env;
 const exec = promisify(execFile);
@@ -13,28 +13,46 @@ const require = createRequire(import.meta.url);
 const report = { checks: [], outcome: 'started', viewport: { width: 390, height: 844 } };
 let browser, context, page, origin;
 let routingFailures = 0;
+let closing = false;
 process.on('unhandledRejection', () => {
   report.unhandledAsyncFailure = true;
+  report.outcome = 'failed';
   process.exitCode = 1;
+  save();
 });
 const check = (name, passed) => {
   report.checks.push({ name, passed });
+  report.lastCheck = name;
+  if (!save()) throw new Error('qa_artifact_write_failed');
   if (!passed) throw new Error(name);
 };
 const account = async () => page.evaluate(async () => (await fetch('/api/auth/me', { cache: 'no-store' })).json());
-const save = async () => {
-  if (!env.OTW_QA_RESULT_FILE) return;
-  await writeFile(env.OTW_QA_RESULT_FILE, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
-  await chmod(env.OTW_QA_RESULT_FILE, 0o600);
-};
+function save() {
+  if (!env.OTW_QA_RESULT_FILE) return true;
+  try {
+    writeFileSync(env.OTW_QA_RESULT_FILE, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+    chmodSync(env.OTW_QA_RESULT_FILE, 0o600);
+    return true;
+  } catch (error) {
+    report.outcome = 'failed';
+    report.artifactErrorCode = /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'ARTIFACT_WRITE_FAILED';
+    process.exitCode = 1;
+    return false;
+  }
+}
 
 async function run() {
   if (process.versions.node.split('.')[0] !== '22') throw new Error('node_22_required');
+  if (!isAbsolute(env.OTW_QA_RESULT_FILE ?? '')) throw new Error('absolute_result_file_required');
+  report.stage = 'inspect_preview';
+  if (!save()) throw new Error('qa_artifact_write_failed');
   const { stdout } = await exec(env.OTW_QA_VERCEL_CLI || 'vercel', [
     'inspect', env.OTW_QA_PREVIEW_URL, '--scope', env.OTW_QA_VERCEL_SCOPE, '--json',
   ], { timeout: 20000, maxBuffer: 2 * 1024 * 1024 });
   const deployment = JSON.parse(stdout);
   if (!/^[a-f0-9]{40}$/.test(env.OTW_QA_EXPECTED_SHA ?? '')) throw new Error('expected_source_required');
+  report.stage = 'verify_source_metadata';
+  save();
   const source = await exec(env.OTW_QA_VERCEL_CLI || 'vercel', [
     'api', `/v13/deployments/${deployment.id}`, '--scope', env.OTW_QA_VERCEL_SCOPE,
   ], { timeout: 20000, maxBuffer: 1024 * 1024 });
@@ -56,9 +74,13 @@ async function run() {
   context = await browser.newContext({ viewport: report.viewport });
   await context.route('**/*', async route => {
     const result = await protectedBrowserRequest(route, origin, env.VERCEL_OIDC_TOKEN);
-    if (result.outcome === 'routing_failed') routingFailures++;
+    if (result.outcome === 'routing_failed') {
+      if (closing) report.cancelledBackgroundRoutes = (report.cancelledBackgroundRoutes ?? 0) + 1;
+      else routingFailures++;
+    }
   });
   page = await context.newPage();
+  report.stage = 'public_pages';
   page.setDefaultTimeout(15000);
   for (const path of ['/pricing', '/pricing/compare', '/faq']) {
     const response = await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
@@ -70,6 +92,16 @@ async function run() {
   await page.keyboard.press('Enter');
   check('faq_keyboard_disclosure', await page.locator('details').first().getAttribute('open') !== null);
   check('faq_mobile_width', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const initialDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
+  report.contrast = {};
+  for (const mode of ['light', 'dark']) {
+    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), mode === 'dark');
+    await page.waitForTimeout(500);
+    report.contrast[mode] = await page.evaluate(faqContrastSamples);
+    check('faq_' + mode + '_text_contrast', report.contrast[mode].every(sample => sample.ratio >= 4.5));
+  }
+  await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), initialDark);
+  await page.waitForTimeout(500);
   if (env.OTW_QA_SCREENSHOT_FILE) await page.screenshot({ path: env.OTW_QA_SCREENSHOT_FILE, fullPage: true });
   await page.goto(origin + '/dashboard', { waitUntil: 'domcontentloaded' });
   check('anonymous_dashboard_denied', new URL(page.url()).pathname.includes('sign-in'));
@@ -80,6 +112,7 @@ async function run() {
   const consent = page.getByRole('button', { name: 'Accept', exact: true });
   if (await consent.isVisible()) await consent.click();
   const email = 'qa-auth-' + Date.now() + '-' + randomBytes(5).toString('hex') + '@example.invalid';
+  report.stage = 'registration';
   const password = 'Otw-' + randomBytes(22).toString('base64url') + '!9';
   report.fixtureEmail = email;
   await page.getByLabel('Name', { exact: true }).fill('Synthetic Runtime Customer');
@@ -105,6 +138,7 @@ async function run() {
     check('logout_clears_session', (await account()).user === null);
   };
   await logout();
+  report.stage = 'password_login';
   await page.goto(origin + '/auth/sign-in', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Email', { exact: true }).waitFor();
   await page.waitForTimeout(1000);
@@ -121,6 +155,7 @@ async function run() {
   await page.waitForTimeout(1000);
   check('login_restores_owner', (await account()).user?.email === email);
   await logout();
+  report.stage = 'completed_journey';
   check('no_routing_failures', routingFailures === 0 && !report.unhandledAsyncFailure);
   report.outcome = 'passed';
 }
@@ -132,13 +167,17 @@ catch (error) {
   report.error = /^[a-z0-9_]+$/.test(error.message ?? '') ? error.message : 'browser_runtime_failure';
   process.exitCode = 1;
 } finally {
+  report.stage = 'teardown';
+  save();
   if (report.outcome !== 'passed' && page && origin && new URL(page.url()).origin === origin) {
     // Best-effort cleanup through normal logout; no session files are saved.
     try { await page.evaluate(async () => fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })); } catch {}
   }
   try {
-    // Drain in-flight font/asset callbacks before disposing their API context.
-    if (context) await context.unrouteAll({ behavior: 'wait' });
+    // Detach first: background resources can remain active after the journey.
+    // Their callbacks catch errors locally, including cancellation on close.
+    closing = true;
+    if (context) await context.unrouteAll({ behavior: 'ignoreErrors' });
     if (browser) await browser.close();
   } catch { report.teardownFailed = true; }
   if (routingFailures || report.unhandledAsyncFailure || report.teardownFailed) {
@@ -146,6 +185,6 @@ catch (error) {
     report.routingFailures = routingFailures;
     process.exitCode = 1;
   }
-  await save();
+  save();
   console.log(JSON.stringify(report));
 }

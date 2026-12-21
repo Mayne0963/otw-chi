@@ -42,19 +42,19 @@ export default function FaqPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <header className="space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-widest text-otwGold">OTW help</p>
+        <p className="text-sm font-semibold uppercase tracking-widest text-amber-800 dark:text-otwGold">OTW help</p>
         <h1 className="text-3xl font-bold sm:text-4xl">Frequently asked questions</h1>
         <p className="text-otwOffWhite/80">Find your next step for service requests, memberships and account support.</p>
       </header>
       <div className="divide-y divide-otwOffWhite/20 rounded-xl border border-otwOffWhite/20 px-5">
         {questions.map(({ question, answer }) => (
           <details key={question} className="group py-5">
-            <summary className="cursor-pointer rounded text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-otwGold">{question}</summary>
-            <p className="mt-3 leading-relaxed text-otwOffWhite/85 [&_a]:font-medium [&_a]:text-otwGold [&_a]:underline [&_a]:underline-offset-4">{answer}</p>
+            <summary className="cursor-pointer rounded text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-800 dark:focus-visible:outline-otwGold">{question}</summary>
+            <p className="mt-3 leading-relaxed text-otwOffWhite/85 [&_a]:font-medium [&_a]:text-amber-800 dark:[&_a]:text-otwGold [&_a]:underline [&_a]:underline-offset-4">{answer}</p>
           </details>
         ))}
       </div>
-      <p className="text-otwOffWhite/80">Still need help? <Link href="/contact" className="font-medium text-otwGold underline underline-offset-4">Contact OTW</Link>.</p>
+      <p className="text-otwOffWhite/80">Still need help? <Link href="/contact" className="font-medium text-amber-800 underline underline-offset-4 dark:text-otwGold">Contact OTW</Link>.</p>
     </div>
   );
 }

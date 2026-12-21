@@ -30,3 +30,30 @@ export async function protectedBrowserRequest(route, origin, token) {
     return { outcome: 'routing_failed' };
   }
 }
+
+// Serialized into the browser; deliberately self-contained and free of secrets.
+export function faqContrastSamples() {
+  const rgba = value => {
+    if (!/^rgba?\(/.test(value)) throw new Error('unsupported_computed_color');
+    const parts = value.match(/[0-9.]+/g).map(Number);
+    return [...parts.slice(0, 3), parts[3] ?? 1];
+  };
+  const over = (front, back) => front.slice(0, 3).map((value, index) => value * front[3] + back[index] * (1 - front[3]));
+  const luminance = color => color.map(value => {
+    value /= 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+  return [
+    ['intro', document.querySelector('main header p')],
+    ['service_link', document.querySelector('main details[open] a')],
+  ].map(([name, element]) => {
+    if (!element || !element.getClientRects().length) throw new Error('missing_contrast_sample');
+    const ancestors = [];
+    for (let node = element; node; node = node.parentElement) ancestors.push(node);
+    const background = ancestors.reverse().reduce((back, node) => over(rgba(getComputedStyle(node).backgroundColor), back), [255, 255, 255]);
+    const color = getComputedStyle(element).color;
+    const foreground = over(rgba(color), background);
+    const a = luminance(foreground), b = luminance(background);
+    return { name, color, background, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+  });
+}
