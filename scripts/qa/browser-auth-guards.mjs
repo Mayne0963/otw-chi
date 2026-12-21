@@ -13,9 +13,20 @@ export function verifyBrowserDeployment(env, deployment, metadata) {
 }
 
 export async function protectedBrowserRequest(route, origin, token) {
-  if (new URL(route.request().url()).origin !== origin) return route.continue();
-  // Fetch only one same-origin response. The browser handles any redirect as a
-  // new request, so the Vercel credential cannot follow it to an external host.
-  const response = await route.fetch({ maxRedirects: 0, headers: { ...route.request().headers(), 'x-vercel-trusted-oidc-idp-token': token } });
-  return route.fulfill({ response });
+  try {
+    if (new URL(route.request().url()).origin !== origin) {
+      await route.continue();
+      return { outcome: 'continued' };
+    }
+    // Fetch only one same-origin response. The browser handles any redirect as a
+    // new request, so the Vercel credential cannot follow it to an external host.
+    const response = await route.fetch({ maxRedirects: 0, headers: { ...route.request().headers(), 'x-vercel-trusted-oidc-idp-token': token } });
+    await route.fulfill({ response });
+    return { outcome: 'forwarded' };
+  } catch {
+    // Playwright exceptions can include complete authentication headers. Never
+    // let a route callback reject into the event emitter or print that exception.
+    try { await route.abort('failed'); } catch {}
+    return { outcome: 'routing_failed' };
+  }
 }

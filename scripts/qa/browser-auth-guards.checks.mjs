@@ -27,3 +27,11 @@ test('external requests receive no credential or intercepted response', async ()
   await protectedBrowserRequest({ request: () => ({ url: () => 'https://external.example.invalid' }), continue: async (...args) => { assert.equal(args.length, 0); continued++; }, fetch: () => { throw Error('must_not_fetch_external'); } }, env.OTW_QA_PREVIEW_URL, 'fixture');
   assert.equal(continued, 1);
 });
+
+test('captures route shutdown failures without rejecting or returning sensitive diagnostics', async () => {
+  let aborted = false;
+  const result = await protectedBrowserRequest({ request: () => ({ url: () => env.OTW_QA_PREVIEW_URL, headers: () => ({}) }), fetch: async () => { throw Error('cookie=private; authorization=private'); }, abort: async () => { aborted = true; throw Error('cookie=private'); } }, env.OTW_QA_PREVIEW_URL, 'private');
+  assert.deepEqual(result, { outcome: 'routing_failed' });
+  assert.equal(aborted, true);
+  assert.equal(JSON.stringify(result).includes('private'), false);
+});

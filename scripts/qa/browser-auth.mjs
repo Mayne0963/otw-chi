@@ -11,7 +11,12 @@ const env = process.env;
 const exec = promisify(execFile);
 const require = createRequire(import.meta.url);
 const report = { checks: [], outcome: 'started', viewport: { width: 390, height: 844 } };
-let browser, page, origin;
+let browser, context, page, origin;
+let routingFailures = 0;
+process.on('unhandledRejection', () => {
+  report.unhandledAsyncFailure = true;
+  process.exitCode = 1;
+});
 const check = (name, passed) => {
   report.checks.push({ name, passed });
   if (!passed) throw new Error(name);
@@ -48,8 +53,11 @@ async function run() {
   const { chromium } = require(env.OTW_QA_PLAYWRIGHT_MODULE);
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   report.browser = { playwright: version, chromium: browser.version(), channel: 'chrome' };
-  const context = await browser.newContext({ viewport: report.viewport });
-  await context.route('**/*', route => protectedBrowserRequest(route, origin, env.VERCEL_OIDC_TOKEN));
+  context = await browser.newContext({ viewport: report.viewport });
+  await context.route('**/*', async route => {
+    const result = await protectedBrowserRequest(route, origin, env.VERCEL_OIDC_TOKEN);
+    if (result.outcome === 'routing_failed') routingFailures++;
+  });
   page = await context.newPage();
   page.setDefaultTimeout(15000);
   for (const path of ['/pricing', '/pricing/compare', '/faq']) {
@@ -113,6 +121,7 @@ async function run() {
   await page.waitForTimeout(1000);
   check('login_restores_owner', (await account()).user?.email === email);
   await logout();
+  check('no_routing_failures', routingFailures === 0 && !report.unhandledAsyncFailure);
   report.outcome = 'passed';
 }
 
@@ -127,7 +136,16 @@ catch (error) {
     // Best-effort cleanup through normal logout; no session files are saved.
     try { await page.evaluate(async () => fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })); } catch {}
   }
-  if (browser) await browser.close();
+  try {
+    // Drain in-flight font/asset callbacks before disposing their API context.
+    if (context) await context.unrouteAll({ behavior: 'wait' });
+    if (browser) await browser.close();
+  } catch { report.teardownFailed = true; }
+  if (routingFailures || report.unhandledAsyncFailure || report.teardownFailed) {
+    report.outcome = 'failed';
+    report.routingFailures = routingFailures;
+    process.exitCode = 1;
+  }
   await save();
   console.log(JSON.stringify(report));
 }
