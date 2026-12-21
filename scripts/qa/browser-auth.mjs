@@ -12,6 +12,7 @@ const exec = promisify(execFile);
 const require = createRequire(import.meta.url);
 const report = { runId: env.OTW_QA_RUN_ID, checks: [], outcome: 'started', viewport: { width: 390, height: 844 } };
 let browser, context, page, origin;
+let bookingState, bookingModule;
 let routingFailures = 0;
 let closing = false;
 process.on('unhandledRejection', () => {
@@ -65,6 +66,11 @@ async function run() {
   if (!env.VERCEL_OIDC_TOKEN || env.OTW_SYNTHETIC_STAGING !== 'true' || env.OTW_STAGING_DB_NAME !== 'otw_synthetic_staging' ||
       (env.VERCEL_ENV && env.VERCEL_ENV !== 'preview') ||
       stagingEnvironmentErrors({ ...env, VERCEL_ENV: 'preview', VERCEL_URL: deployment.url, VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001' }).length) throw new Error('unsafe_staging_bindings');
+  if (env.OTW_QA_BOOKING_JOURNEY === 'true') {
+    report.stage = 'booking_preflight';
+    bookingModule = await import('./browser-booking.mjs');
+    bookingState = await bookingModule.prepareBooking(env, deployment, report, check);
+  }
   if (!isAbsolute(env.OTW_QA_PLAYWRIGHT_MODULE ?? '')) throw new Error('pinned_browser_tool_required');
   const version = require(join(env.OTW_QA_PLAYWRIGHT_MODULE, 'package.json')).version;
   if (version !== '1.60.0') throw new Error('unexpected_playwright_version');
@@ -146,7 +152,8 @@ async function run() {
   await page.getByLabel('Password', { exact: true }).fill('wrong-' + password);
   response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sign-in/email')).catch(() => null);
   await page.getByRole('button', { name: 'Login', exact: true }).click();
-  check('wrong_password_rejected', (await response)?.status() === 401);
+  report.wrongPasswordStatus = (await response)?.status() ?? 'no_response';
+  check('wrong_password_rejected', report.wrongPasswordStatus === 401);
   check('wrong_password_no_session', (await account()).user === null);
   await page.getByLabel('Password', { exact: true }).fill(password);
   response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/sign-in/email')).catch(() => null);
@@ -154,6 +161,7 @@ async function run() {
   check('correct_password_login', (await response)?.status() === 200);
   await page.waitForTimeout(1000);
   check('login_restores_owner', (await account()).user?.email === email);
+  if (bookingState) await bookingModule.runBooking({ state: bookingState, page, origin, report, check });
   await logout();
   report.stage = 'completed_journey';
   check('no_routing_failures', routingFailures === 0 && !report.unhandledAsyncFailure);
@@ -169,9 +177,12 @@ catch (error) {
 } finally {
   report.stage = 'teardown';
   save();
-  if (report.outcome !== 'passed' && page && origin && new URL(page.url()).origin === origin) {
+  if (report.outcome !== 'passed' && context && origin) {
     // Best-effort cleanup through normal logout; no session files are saved.
-    try { await page.evaluate(async () => fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })); } catch {}
+    try {
+      const response = await context.request.post(origin + '/api/auth/sign-out', { headers: { origin, 'content-type': 'application/json', 'x-vercel-trusted-oidc-idp-token': env.VERCEL_OIDC_TOKEN }, data: {}, maxRedirects: 0 });
+      report.failureLogoutStatus = response.status();
+    } catch { report.failureLogoutStatus = 'unavailable'; }
   }
   try {
     // Detach first: background resources can remain active after the journey.
@@ -180,6 +191,8 @@ catch (error) {
     if (context) await context.unrouteAll({ behavior: 'ignoreErrors' });
     if (browser) await browser.close();
   } catch { report.teardownFailed = true; }
+  try { if (bookingState) await bookingState.db.$disconnect(); }
+  catch { report.teardownFailed = true; }
   if (routingFailures || report.unhandledAsyncFailure || report.teardownFailed) {
     report.outcome = 'failed';
     report.routingFailures = routingFailures;

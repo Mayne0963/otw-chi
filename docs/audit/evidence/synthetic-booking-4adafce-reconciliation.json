@@ -1,0 +1,74 @@
+{
+  "sourceSha": "4adafce73f89c8f00cf76b37f17047c01fe28c30",
+  "deployment": {
+    "id": "dpl_AukbuvjAMenqrP4pn8iLBc7Cs93N",
+    "url": "https://otw-gc0faf8lx-amaris-projects-711b2577.vercel.app",
+    "target": "preview",
+    "state": "READY"
+  },
+  "ci": {
+    "CI": 50874918913,
+    "security": 50874918664,
+    "profit": 50874918628,
+    "audit": 50874918652,
+    "all": "success"
+  },
+  "routing": {
+    "previewServerKeyConfigured": false,
+    "previewDispatchLatConfigured": false,
+    "previewDispatchLngConfigured": false,
+    "localCredentialPublicGeocodeHttp": 401
+  },
+  "safety": {
+    "bookingFlagRestoredFalse": true,
+    "capturedPreviewLeaseUntil": "2026-12-21T20:39:18.482Z",
+    "commercialDispatchActivated": false,
+    "paymentAttempted": false,
+    "productionChanged": false
+  },
+  "application": [
+    {
+      "email": "qa-auth-1797880323014-b60e599546@example.invalid",
+      "role": "CUSTOMER",
+      "bookings": "0",
+      "payments": "0",
+      "leads": "0",
+      "memberships": "0"
+    },
+    {
+      "email": "qa-auth-1797880409077-eb0a8321d1@example.invalid",
+      "role": "CUSTOMER",
+      "bookings": "0",
+      "payments": "0",
+      "leads": "0",
+      "memberships": "0"
+    },
+    {
+      "email": "qa-auth-1797880514000-c1b658065f@example.invalid",
+      "role": "CUSTOMER",
+      "bookings": "0",
+      "payments": "0",
+      "leads": "0",
+      "memberships": "0"
+    }
+  ],
+  "auth": [
+    {
+      "email": "qa-auth-1797880323014-b60e599546@example.invalid",
+      "active_sessions": "0"
+    },
+    {
+      "email": "qa-auth-1797880409077-eb0a8321d1@example.invalid",
+      "active_sessions": "0"
+    },
+    {
+      "email": "qa-auth-1797880514000-c1b658065f@example.invalid",
+      "active_sessions": "0"
+    }
+  ],
+  "limitations": [
+    "First wrong-password assertion failed without captured HTTP status; cause unproven. Two subsequent runs returned 401 and restored correct-password ownership.",
+    "Third run used development worktree module resolution and is diagnostic-only, excluded from pinned-dependency acceptance.",
+    "No booking or payment completed. Provider card entry remains unverified. A valid server routing key and explicit synthetic test base are needed."
+  ]
+}

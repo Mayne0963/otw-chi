@@ -1,0 +1,200 @@
+{
+  "runId": "49aa5d79-35af-4e7e-973d-5eac819e73b4",
+  "checks": [
+    {
+      "name": "source_bound_to_deployment",
+      "passed": true
+    },
+    {
+      "name": "middleware_and_functions_node_22",
+      "passed": true
+    },
+    {
+      "name": "leased_synthetic_booking_configured",
+      "passed": true
+    },
+    {
+      "name": "sandbox_has_no_enabled_callbacks",
+      "passed": true
+    },
+    {
+      "name": "booking_database_identity",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/pricing",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/pricing",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/pricing/compare",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/pricing/compare",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/faq",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/faq",
+      "passed": true
+    },
+    {
+      "name": "faq_keyboard_disclosure",
+      "passed": true
+    },
+    {
+      "name": "faq_mobile_width",
+      "passed": true
+    },
+    {
+      "name": "faq_light_text_contrast",
+      "passed": true
+    },
+    {
+      "name": "faq_dark_text_contrast",
+      "passed": true
+    },
+    {
+      "name": "anonymous_dashboard_denied",
+      "passed": true
+    },
+    {
+      "name": "browser_registration",
+      "passed": true
+    },
+    {
+      "name": "new_session_customer",
+      "passed": true
+    },
+    {
+      "name": "reload_restores_session",
+      "passed": true
+    },
+    {
+      "name": "customer_admin_denied",
+      "passed": true
+    },
+    {
+      "name": "mobile_width",
+      "passed": true
+    },
+    {
+      "name": "browser_logout",
+      "passed": true
+    },
+    {
+      "name": "logout_clears_session",
+      "passed": true
+    },
+    {
+      "name": "wrong_password_rejected",
+      "passed": true
+    },
+    {
+      "name": "wrong_password_no_session",
+      "passed": true
+    },
+    {
+      "name": "correct_password_login",
+      "passed": true
+    },
+    {
+      "name": "login_restores_owner",
+      "passed": true
+    },
+    {
+      "name": "booking_actor_is_synthetic_owner",
+      "passed": true
+    },
+    {
+      "name": "booking_window_still_open",
+      "passed": true
+    },
+    {
+      "name": "operational_test_booking_created",
+      "passed": false
+    }
+  ],
+  "outcome": "failed",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "stage": "teardown",
+  "lastCheck": "operational_test_booking_created",
+  "deployment": {
+    "id": "dpl_AukbuvjAMenqrP4pn8iLBc7Cs93N",
+    "url": "otw-gc0faf8lx-amaris-projects-711b2577.vercel.app",
+    "sourceSha": "4adafce73f89c8f00cf76b37f17047c01fe28c30",
+    "runtimes": [
+      "nodejs22.x"
+    ]
+  },
+  "booking": {
+    "providerInterface": "Stripe hosted card entry",
+    "chargesEnabled": false
+  },
+  "browser": {
+    "playwright": "1.60.0",
+    "chromium": "159.0.8154.108",
+    "channel": "chrome"
+  },
+  "contrast": {
+    "light": [
+      {
+        "name": "intro",
+        "color": "rgb(146, 64, 14)",
+        "background": [
+          252,
+          251,
+          248
+        ],
+        "ratio": 6.85149304289513
+      },
+      {
+        "name": "service_link",
+        "color": "rgb(146, 64, 14)",
+        "background": [
+          252,
+          251,
+          248
+        ],
+        "ratio": 6.85149304289513
+      }
+    ],
+    "dark": [
+      {
+        "name": "intro",
+        "color": "rgb(232, 196, 104)",
+        "background": [
+          13,
+          13,
+          13
+        ],
+        "ratio": 11.593792647405557
+      },
+      {
+        "name": "service_link",
+        "color": "rgb(232, 196, 104)",
+        "background": [
+          13,
+          13,
+          13
+        ],
+        "ratio": 11.593792647405557
+      }
+    ]
+  },
+  "fixtureEmail": "qa-auth-1797880409077-eb0a8321d1@example.invalid",
+  "wrongPasswordStatus": 401,
+  "error": "operational_test_booking_created",
+  "failureLogoutStatus": 200,
+  "completedAt": "2026-12-21T19:14:06.742Z"
+}

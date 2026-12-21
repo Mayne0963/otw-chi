@@ -1,5 +1,7 @@
 # Integration status
 
+Current isolated HERE postflight: the Preview server key and dispatch-base coordinates are empty; an existing local server credential returned HTTP 401 for a public-address geocode. Address suggestions alone do not prove server road routing. Hosted booking correctly fails closed before payment. A working authorized key and explicit synthetic base are required for the next road-priced journey. No credential was printed or copied into deployment settings. See [failed-run reconciliation](evidence/synthetic-booking-4adafce-reconciliation.json).
+
 | Integration | Current evidence | Outstanding verification |
 |---|---|---|
 | GitHub | Remote main 040f588, development baseline c8ea6ce and review branch 352b7b6 recorded. Existing CI supplies build, audit and integration evidence. | Repeat on each scoped release. |

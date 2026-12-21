@@ -25,7 +25,10 @@ try {
   const candidate = JSON.parse(readFileSync(env.OTW_QA_RESULT_FILE, 'utf8'));
   if (candidate.runId === runId) report = candidate;
 } catch {}
-const complete = !childFailed && report?.outcome === 'passed' && Boolean(report.completedAt) &&
+const bookingComplete = env.OTW_QA_BOOKING_JOURNEY !== 'true' ||
+  (report?.booking?.receipt?.count === 1 && report.booking.receipt.livemode === false &&
+    report.booking.receipt.paidCents > 0 && report.booking.receipt.paidCents === report.booking.receipt.capturedCents);
+const complete = bookingComplete && !childFailed && report?.outcome === 'passed' && Boolean(report.completedAt) &&
   report.deployment?.id === env.OTW_QA_DEPLOYMENT_ID && report.deployment?.sourceSha === env.OTW_QA_EXPECTED_SHA &&
   report.checks?.length > 0 && report.checks.every(check => check.passed === true);
 console.log(JSON.stringify({ outcome: complete ? 'passed' : 'failed', exitCode, signal, report: report ?? { outcome: 'missing_current_result' } }));

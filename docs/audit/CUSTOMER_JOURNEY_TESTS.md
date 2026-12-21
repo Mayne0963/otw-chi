@@ -1,5 +1,7 @@
 # Customer journey tests
 
+Latest 4adafce synthetic booking attempts did not complete. Two runs passed the authentication/login prefix, then booking was denied before persistence; the diagnostic response was HTTP 503 because the isolated Preview has no server HERE key or dispatch-base configuration. The local key returned HTTP 401. Three scoped synthetic accounts have no bookings, leads, payments, memberships or active Auth sessions. The optional harness and default-off core are separate from successful hosted card-entry evidence. See [source reconciliation](evidence/synthetic-booking-4adafce-reconciliation.json). One earlier wrong-password assertion failed without an HTTP-status checkpoint and remains unexplained, not silently discarded.
+
 | Journey | Evidence | Open coverage |
 |---|---|---|
 | Public discovery, pricing, order and sign-in | Production route rendering in the [website audit](WEBSITE_FUNCTIONAL_AUDIT.md). The live membership API returned nine records after release. | FAQ and comparison release, interaction and conversion coverage. |
