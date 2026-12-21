@@ -1,6 +1,6 @@
 export const runtime = 'nodejs';
 
-import { deliveryOperationsActive } from '@/lib/delivery-activation';
+import { deliveryBookingAvailableFor } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { CreateRequestSchema } from '@/lib/validation/request';
 import { getPrisma } from '@/lib/db';
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
-    if (!deliveryOperationsActive()) {
+    if (!deliveryBookingAvailableFor(user.email)) {
       return NextResponse.json(
         { success: false, error: 'Operational booking unavailable. Use the service request form.' },
         { status: 503 },

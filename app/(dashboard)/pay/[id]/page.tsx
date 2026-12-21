@@ -11,6 +11,7 @@ import { formatCurrency } from '@/lib/utils';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { shouldRequireDeliveryFeePayment } from '@/lib/delivery-payment';
+import { deliveryBookingAvailableFor, deliveryCollectionActive } from '@/lib/delivery-activation';
 import { OverageBillingMode, OverageStatus } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
@@ -63,6 +64,8 @@ export default async function DeliveryFeePaymentPage({
       id: true,
       status: true,
       userId: true,
+      serviceType: true,
+      otwTrueBenefitType: true,
       deliveryFeeCents: true,
       deliveryFeePaid: true,
       overageBillingMode: true,
@@ -99,7 +102,7 @@ export default async function DeliveryFeePaymentPage({
   }
 
   if (request.status === 'CANCELED') redirect(`/requests/${request.id}`);
-  if (process.env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'true') {
+  if (!deliveryCollectionActive(request) || !deliveryBookingAvailableFor(user.email)) {
     return (
       <OtwPageShell>
         <OtwSectionHeader title="Payments paused" subtitle="Delivery payments are currently unavailable. No payment has been started." />

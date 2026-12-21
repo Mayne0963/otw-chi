@@ -49,6 +49,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="apple-touch-icon" href="/icons/otw-192.svg" />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased relative font-sans">
+        {process.env.OTW_SYNTHETIC_STAGING === 'true' ? (
+          <div role="note" className="border-b border-border bg-muted px-4 py-3 text-center text-sm font-medium text-foreground">
+            Test environment. Requests and payments are simulated; no real service will be dispatched.
+          </div>
+        ) : null}
         <NeonAuthUIProvider
           authClient={authClient}
           redirectTo="/dashboard"

@@ -1,7 +1,7 @@
 'use server';
 
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
-import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
+import { deliveryBookingAvailable, deliveryBookingAvailableFor, deliveryProgramActive } from '@/lib/delivery-activation';
 import { z } from 'zod';
 import { bookingAttempt,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { getPrisma } from '@/lib/db';
@@ -87,7 +87,7 @@ export type UserRequestListItem = {
 };
 
 export async function createRequestAction(formData: FormData) {
-  if (!deliveryOperationsActive()) throw new Error('Operational booking unavailable. Use the service request form.');
+  if (!deliveryBookingAvailable()) throw new Error('Operational booking unavailable. Use the service request form.');
   const requestedPickup = String(formData.get('pickup') ?? '');
   let destination = String(formData.get('dropoff') ?? '');
   const st = String(formData.get('serviceType') ?? 'FOOD').toUpperCase();
@@ -108,6 +108,7 @@ export async function createRequestAction(formData: FormData) {
 
   const user = await getCurrentUser();
   if (!user) throw new Error('Unauthorized');
+  if (!deliveryBookingAvailableFor(user.email)) throw new Error('Synthetic booking requires a test customer');
   
   const prisma = getPrisma();
   let customerPhone = '';
@@ -274,7 +275,7 @@ export async function createRequestAction(formData: FormData) {
   };
   
   // Trigger Zapier Webhook for the Money Loop
-  await sendZapierWebhook('job_request_created', {
+  if (process.env.OTW_SYNTHETIC_STAGING !== 'true') await sendZapierWebhook('job_request_created', {
     schemaVersion: 1,
     requestId: created.id,
     submittedAt: new Date().toISOString(),

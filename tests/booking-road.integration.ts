@@ -11,6 +11,8 @@ import { GET as drainAcknowledgements } from '@/app/api/cron/booking-acknowledge
 import { createRequestAction } from '@/app/actions/request';
 import { POST as draft } from '@/app/api/app/requests/route';
 import { getPreliminaryProposals } from '@/lib/preliminary-proposals';
+import { enableSyntheticBooking } from './synthetic-booking-env';
+import { deliveryDispatchActive } from '@/lib/delivery-activation';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -199,6 +201,69 @@ it('stores a server-priced road quote despite false browser miles, amounts and c
     },
   });
   expect(JSON.stringify(saved.quoteBreakdown)).not.toContain('fixture-only');
+});
+
+it('books one synthetic scheduled request with normal pricing and replay while dispatch and notifications remain off', async () => {
+  enableSyntheticBooking();
+  const user = await db.user.update({ where: { id: userId }, data: { email: 'qa-' + randomUUID() + '@example.invalid' } });
+  mocks.auth.mockResolvedValue(user);
+  const key = randomUUID();
+  const body = { ...request, isScheduled: true, scheduledFor: new Date(Date.now() + 7200000).toISOString() };
+  const responses = await Promise.all([order(post(body, key)), order(post(body, key))]);
+  expect(responses.map(response => response.status)).toEqual([200, 200]);
+  const results = await Promise.all(responses.map(response => response.json()));
+  expect(results[0].id).toBe(results[1].id);
+  const saved = await db.deliveryRequest.findUniqueOrThrow({ where: { id: results[0].id } });
+  expect(saved).toMatchObject({ userId, status: 'REQUESTED', isScheduled: true, assignedDriverId: null, deliveryFeeCents: 1098, deliveryFeePaid: false });
+  expect(deliveryDispatchActive(saved)).toBe(false);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(1);
+  expect(await db.paymentTransaction.count({ where: { userId } })).toBe(0);
+  expect(await db.bookingAcknowledgement.count({ where: { requestId: saved.id } })).toBe(0);
+  expect(mocks.notify).not.toHaveBeenCalled();
+  expect(mocks.email).not.toHaveBeenCalled();
+  vi.stubEnv('OTW_STAGING_DELIVERY_BOOKING_UNTIL', new Date(Date.now() - 1000).toISOString());
+  expect(await (await order(post(body, key))).json()).toMatchObject({ id: saved.id, replayed: true });
+  expect((await order(post({ ...body, notes: 'changed after hold' }, key))).status).toBe(409);
+  expect(await db.otwLead.count({ where: { email: user.email } })).toBe(0);
+  expect((await (await order(post(body))).json()).leadOnly).toBe(true);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(1);
+});
+
+it('keeps non-synthetic accounts in planning-only mode under synthetic booking configuration', async () => {
+  enableSyntheticBooking();
+  const response = await order(post(request));
+  expect(response.status).toBe(201);
+  expect(await response.json()).toMatchObject({ leadOnly: true, paymentRequired: false });
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+
+it('keeps signed member booking available for a synthetic owner without enabling dispatch', async () => {
+  enableSyntheticBooking();
+  const user = await db.user.update({ where: { id: userId }, data: { email: 'qa-' + randomUUID() + '@example.invalid' } });
+  mocks.auth.mockResolvedValue(user);
+  const body = await getQuote();
+  const response = await submit(post({ ...body, scheduledFor: body.scheduledStart }));
+  expect(response.status).toBe(201);
+  const saved = await db.deliveryRequest.findFirstOrThrow({ where: { userId } });
+  expect(saved).toMatchObject({ assignedDriverId: null });
+  expect(deliveryDispatchActive(saved)).toBe(false);
+});
+
+it('supports synthetic first-party form and draft paths while preserving their normal pricing and draft state', async () => {
+  enableSyntheticBooking();
+  const user = await db.user.update({ where: { id: userId }, data: { email: 'qa-' + randomUUID() + '@example.invalid' } });
+  mocks.auth.mockResolvedValue(user);
+  const form = new FormData();
+  form.set('bookingId', randomUUID()); form.set('pickup', request.pickup); form.set('dropoff', request.dropoff);
+  form.set('miles', '0.01'); form.set('serviceType', 'FOOD');
+  await createRequestAction(form);
+  expect(await db.deliveryRequest.findFirstOrThrow({ where: { userId } })).toMatchObject({ deliveryFeeCents: 1098, assignedDriverId: null });
+  const response = await draft(post(request));
+  expect(response.status).toBe(201);
+  expect((await response.json()).request).toMatchObject({ status: 'DRAFT', assignedDriverId: null });
+  expect(mocks.notify).not.toHaveBeenCalled();
+  expect((await draft(post({ ...request, serviceType: 'RIDE' }))).status).toBe(400);
+  expect(await db.deliveryRequest.count({ where: { userId, serviceType: 'RIDE' } })).toBe(0);
 });
 it('uses the same road tariff for the server form action', async () => {
   const form = new FormData();

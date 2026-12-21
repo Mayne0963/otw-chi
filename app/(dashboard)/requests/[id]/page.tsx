@@ -16,6 +16,7 @@ import RequestChat from '@/components/messages/RequestChat';
 import RequestRatingPanel from '@/components/requests/RequestRatingPanel';
 import RequestRouteStopList from '@/components/requests/RequestRouteStopList';
 import { isDispatchBlockedByPayment } from '@/lib/request-payment';
+import { deliveryBookingAvailableFor, deliveryCollectionActive, deliveryDispatchActive } from '@/lib/delivery-activation';
 import { getRequestRouteStops } from '@/lib/request-stops';
 import {
   resolveRequestRouteLocations,
@@ -126,6 +127,7 @@ export default async function RequestDetailPage({
     deliveryFeePaid: request.deliveryFeePaid,
     overageBillingMode: request.overageBillingMode,
   });
+  const collectionAvailable = (isOwner || isAdmin) && deliveryCollectionActive(request) && deliveryBookingAvailableFor(user.email);
   const canCancelAndRefund =
     isOwner &&
     ['REQUESTED', 'ASSIGNED', 'PICKED_UP', 'EN_ROUTE'].includes(request.status);
@@ -225,28 +227,28 @@ export default async function RequestDetailPage({
               <div className="p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="inline-flex rounded bg-otwGold/20 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-otwGold">
-                      Payment Required
+                    <div className="inline-flex rounded bg-otwGold/20 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-200">
+                      {collectionAvailable ? 'Payment Required' : 'Payments Paused'}
                     </div>
-                    <p className="mt-2 text-sm text-white/85">Complete payment to dispatch a driver.</p>
+                    <p className="mt-2 text-sm text-white/85">{collectionAvailable ? 'Complete payment for this request.' : 'Payment collection is currently unavailable. Your request history is retained.'}</p>
                   </div>
-                  <Link
+                  {collectionAvailable ? <Link
                     href={`/pay/${request.id}`}
-                    className="inline-flex items-center justify-center rounded-lg bg-otwGold px-4 py-2 text-sm font-semibold text-otwBlack transition-all duration-300 hover:bg-otwGold/90"
+                    className="inline-flex items-center justify-center rounded-lg bg-otwGold px-4 py-2 text-sm font-semibold text-black transition-all duration-300 hover:bg-otwGold/90"
                   >
                     Pay Now
-                  </Link>
+                  </Link> : null}
                 </div>
               </div>
             </OtwCard>
           ) : (
             <OtwCard className="border-green-500/30 bg-green-500/10">
               <div className="p-3">
-                <div className="inline-flex rounded bg-green-500/20 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-green-300">
+                <div className="inline-flex rounded bg-green-500/20 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-200">
                   Paid
                 </div>
-                <p className="mt-2 text-sm text-green-200/90">
-                  Payment confirmed. Your request is ready for dispatch.
+                <p className="mt-2 text-sm text-emerald-800 dark:text-emerald-200">
+                  Payment confirmed.{!deliveryDispatchActive(request) ? ' Dispatch is currently inactive for this service.' : ''}
                 </p>
               </div>
             </OtwCard>
@@ -290,16 +292,16 @@ export default async function RequestDetailPage({
                     <span
                       className={`inline-flex rounded px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
                         needsPayment
-                          ? 'bg-amber-500/20 text-amber-200'
-                          : 'bg-green-500/20 text-green-300'
+                          ? 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                          : 'bg-green-500/20 text-emerald-800 dark:text-emerald-200'
                       }`}
                     >
                       {needsPayment ? 'Payment Required' : 'Paid'}
                     </span>
-                    {needsPayment ? (
+                    {needsPayment && collectionAvailable ? (
                       <Link
                         href={`/pay/${request.id}`}
-                        className="inline-flex items-center justify-center rounded-md bg-otwGold px-3 py-1 text-[11px] font-semibold text-otwBlack transition-all duration-300 hover:bg-otwGold/90"
+                        className="inline-flex items-center justify-center rounded-md bg-otwGold px-3 py-1 text-[11px] font-semibold text-black transition-all duration-300 hover:bg-otwGold/90"
                       >
                         Pay Now
                       </Link>

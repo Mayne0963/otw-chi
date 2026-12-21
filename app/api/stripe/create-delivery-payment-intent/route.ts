@@ -1,4 +1,4 @@
-import { deliveryPaymentUnavailable } from '@/lib/delivery-activation';
+import { deliveryBookingAvailableFor, deliveryPaymentUnavailable } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getCurrentUser } from '@/lib/auth/roles';
@@ -22,6 +22,9 @@ export async function POST(req: Request) {
 
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!deliveryBookingAvailableFor(user.email)) {
+      return NextResponse.json({ error: 'Synthetic payment requires a test customer.' }, { status: 403 });
     }
 
     const body = await req.json().catch(() => null);

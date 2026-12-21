@@ -1,7 +1,17 @@
 import { NextResponse } from 'next/server';
+import { stagingDeliveryBookingAvailable } from '../scripts/staging-env.mjs';
 
 export function deliveryOperationsActive(): boolean {
-  return process.env.OTW_DELIVERY_OPERATIONS_ACTIVE === 'true';
+  return process.env.OTW_DELIVERY_OPERATIONS_ACTIVE === 'true' && process.env.OTW_SYNTHETIC_STAGING !== 'true';
+}
+
+export function deliveryBookingAvailable(): boolean {
+  return deliveryOperationsActive() || stagingDeliveryBookingAvailable(process.env);
+}
+
+export function deliveryBookingAvailableFor(email: string): boolean {
+  return deliveryOperationsActive() ||
+    (stagingDeliveryBookingAvailable(process.env) && /^qa-[\w-]+@example\.invalid$/i.test(email));
 }
 
 export function restrictedDeliveryProgram(serviceType: string, benefitType?: string | null) {
@@ -26,7 +36,7 @@ export function deliveryDispatchActive(request: DeliveryProgramRequest): boolean
 export const DELIVERY_DISPATCH_INACTIVE = 'Dispatch is not active for this service.';
 
 export function deliveryCollectionActive(request?: DeliveryProgramRequest): boolean {
-  return deliveryOperationsActive() &&
+  return deliveryBookingAvailable() &&
     (!request || deliveryProgramActive(request.serviceType, request.otwTrueBenefitType));
 }
 

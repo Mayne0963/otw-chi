@@ -1,4 +1,4 @@
-import { deliveryCollectionActive } from './delivery-activation';
+import { deliveryCollectionActive, deliveryBookingAvailableFor } from './delivery-activation';
 import { OverageBillingMode } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
@@ -98,7 +98,7 @@ export async function ensureDeliveryFeePaymentIntentForRequest(
     };
   }
 
-  if (!deliveryCollectionActive(request)) throw new Error('Delivery payments are not active');
+  if (!deliveryCollectionActive(request) || !deliveryBookingAvailableFor(request.user.email)) throw new Error('Delivery payments are not active');
   const stripe = getStripe();
 
   const previous = request.deliveryPaymentIntentId;

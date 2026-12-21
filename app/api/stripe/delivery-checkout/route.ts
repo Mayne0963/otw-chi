@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { billingOrigin } from '@/lib/membership-checkout';
-import { deliveryPaymentUnavailable } from '@/lib/delivery-activation';
+import { deliveryBookingAvailableFor, deliveryPaymentUnavailable } from '@/lib/delivery-activation';
 import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import type Stripe from 'stripe';
@@ -56,6 +56,9 @@ export async function POST(req: Request) {
     const dbUser = await prisma.user.findUnique({ where: { neonAuthId: userId } });
     if (!dbUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    if (!deliveryBookingAvailableFor(dbUser.email)) {
+      return NextResponse.json({ error: 'Synthetic payment requires a test customer.' }, { status: 403 });
     }
 
     const parsed = checkoutInput.safeParse(await req.json().catch(() => null));
@@ -247,7 +250,7 @@ export async function POST(req: Request) {
     };
     const params: Stripe.Checkout.SessionCreateParams = {
       mode: 'payment',
-      customer_email: userEmail,
+      customer_email: process.env.OTW_SYNTHETIC_STAGING === 'true' ? dbUser.email : userEmail,
       customer_creation: 'always',
       ...(!resolvedCouponCode ? { allow_promotion_codes: true } : {}),
       ...(stripeDiscounts ? { discounts: stripeDiscounts } : {}),
@@ -258,7 +261,7 @@ export async function POST(req: Request) {
         {
           price_data: {
             currency: 'usd',
-            product_data: { name: 'OTW Delivery Fee' },
+            product_data: { name: process.env.OTW_SYNTHETIC_STAGING === 'true' ? 'OTW Test Delivery Fee' : 'OTW Delivery Fee' },
             unit_amount: finalTotal,
           },
           quantity: 1,

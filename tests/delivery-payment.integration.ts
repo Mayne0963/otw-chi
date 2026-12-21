@@ -12,6 +12,7 @@ import { POST as miles } from '@/app/api/requests/[id]/pay-with-miles/route';
 import { POST as legacyStatus } from '@/app/api/app/requests/[id]/status/route';
 import { NextRequest } from 'next/server';
 import { POST as webhook } from '@/app/api/stripe/webhook/route';
+import { enableSyntheticBooking } from './synthetic-booking-env';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -112,6 +113,32 @@ afterAll(async () => {
 });
 
 describe('request-bound delivery payments', () => {
+  it('creates a synthetic checkout on the immutable Preview without enabling commercial delivery', async () => {
+    const { body, user, order } = await fixture();
+    enableSyntheticBooking();
+    const email = 'qa-' + randomUUID() + '@example.invalid';
+    await db.user.update({ where: { id: user.id }, data: { email } });
+    const response = await checkout(post(body));
+    expect(response.status).toBe(200);
+    expect(mocks.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      customer_email: email,
+      success_url: 'https://otw-fixture.vercel.app/requests/' + order.id + '?checkout=success&session_id={CHECKOUT_SESSION_ID}',
+      cancel_url: 'https://otw-fixture.vercel.app/pay/' + order.id + '?checkout=cancel',
+      line_items: [expect.objectContaining({ price_data: expect.objectContaining({ product_data: { name: 'OTW Test Delivery Fee' } }) })],
+    }), expect.any(Object));
+    vi.stubEnv('OTW_STAGING_DELIVERY_BOOKING_UNTIL', new Date(Date.now() - 1000).toISOString());
+    expect((await checkout(post(body))).status).toBe(503);
+  });
+
+  it('denies non-synthetic payment actors before provider work while test booking is enabled', async () => {
+    const { body, order } = await fixture();
+    enableSyntheticBooking();
+    for (const handler of [checkout, intent, overage]) expect((await handler(post(body))).status).toBe(403);
+    expect((await pay(order.id)).status).toBe(403);
+    expect(mocks.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.paymentIntents.create).not.toHaveBeenCalled();
+    expect(await db.serviceMilesLedger.count({ where: { deliveryRequestId: order.id } })).toBe(0);
+  });
   it('rejects disabled sales before provider or session access', async () => {
     vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
     for (const handler of [checkout, intent, overage]) expect((await handler(post({}))).status).toBe(503);

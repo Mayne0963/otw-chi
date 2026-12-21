@@ -1,7 +1,7 @@
 import { assertScheduledBookingCapacity } from './scheduled-booking-capacity';
 import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { closeRequestChat } from './request-chat';
-import { deliveryCollectionActive, deliveryOperationsActive, deliveryProgramActive } from './delivery-activation';
+import { deliveryCollectionActive, deliveryBookingAvailable, deliveryBookingAvailableFor, deliveryProgramActive } from './delivery-activation';
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { claimRecurringBookingOccurrence } from './recurring-booking';
 import { checkBooking, BookingConflict } from './booking-replay';
@@ -131,7 +131,7 @@ export async function ensureOveragePaymentIntentForRequest(
     throw new Error('Request is not eligible for instant overage payment');
   }
 
-  if (!deliveryCollectionActive(request)) throw new Error('Delivery payments are not active');
+  if (!deliveryCollectionActive(request) || !deliveryBookingAvailableFor(request.user.email)) throw new Error('Delivery payments are not active');
   const stripe = getStripe();
 
   if (request.overagePaymentIntentId) {
@@ -217,7 +217,7 @@ export async function submitDeliveryRequest(
   input: SubmitDeliveryRequestInput,
 ): Promise<SubmitDeliveryRequestResult> {
   const { userId, serviceType, scheduledStart, payWithMiles = true } = input;
-  if (!deliveryOperationsActive() || !deliveryProgramActive(serviceType, input.otwTrueBenefitType)) {
+  if (!deliveryBookingAvailable() || !deliveryProgramActive(serviceType, input.otwTrueBenefitType)) {
     throw new Error('Operational booking unavailable for this service');
   }
 
@@ -257,6 +257,7 @@ export async function submitDeliveryRequest(
       });
 
       if (!user) throw new Error('User not found');
+      if (!deliveryBookingAvailableFor(user.email)) throw new Error('Synthetic booking requires a test customer');
       if (
         !user.membership ||
         user.membership.status !== 'ACTIVE' ||

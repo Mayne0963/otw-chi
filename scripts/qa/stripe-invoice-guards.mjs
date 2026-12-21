@@ -21,7 +21,7 @@ export function verifyQaEnvironment(env, deployment, now = Date.now()) {
       !(Date.parse(env.OTW_STAGING_STRIPE_VALID_UNTIL ?? '') > now)) throw new Error('unsafe_qa_environment');
   // The CLI runner may omit built-in deployment variables. Its authenticated
   // inspection above establishes Preview; the build guard checks provider bindings.
-  const errors = stagingEnvironmentErrors({ ...env, VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001' });
+  const errors = stagingEnvironmentErrors({ ...env, VERCEL_ENV: 'preview', VERCEL_URL: deployment.url, VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001' });
   if (errors.length) throw new Error('unsafe_staging_bindings');
   if (!/^in_[A-Za-z0-9]+$/.test(env.OTW_QA_INVOICE_ID ?? '')) throw new Error('invalid_fixture_invoice');
   return origin;

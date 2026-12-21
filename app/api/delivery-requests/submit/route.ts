@@ -1,6 +1,6 @@
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
-import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
+import { deliveryBookingAvailable, deliveryBookingAvailableFor, deliveryProgramActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { OverageBillingMode, ServiceType } from '@prisma/client';
@@ -47,7 +47,7 @@ const submitSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  if (!deliveryOperationsActive()) {
+  if (!deliveryBookingAvailable()) {
     return NextResponse.json(
       { error: 'Service activation pending. No payment or operational booking is available.' },
       { status: 503 },
@@ -57,6 +57,9 @@ export async function POST(req: Request) {
     const user = await getCurrentUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!deliveryBookingAvailableFor(user.email)) {
+      return NextResponse.json({ error: 'Synthetic booking requires a test customer.' }, { status: 403 });
     }
 
     const body = await req.json();

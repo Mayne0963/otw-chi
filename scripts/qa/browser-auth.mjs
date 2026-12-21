@@ -64,7 +64,7 @@ async function run() {
   report.deployment = { id: deployment.id, url: deployment.url, sourceSha: env.OTW_QA_EXPECTED_SHA, runtimes: verified.runtimes };
   if (!env.VERCEL_OIDC_TOKEN || env.OTW_SYNTHETIC_STAGING !== 'true' || env.OTW_STAGING_DB_NAME !== 'otw_synthetic_staging' ||
       (env.VERCEL_ENV && env.VERCEL_ENV !== 'preview') ||
-      stagingEnvironmentErrors({ ...env, VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001' }).length) throw new Error('unsafe_staging_bindings');
+      stagingEnvironmentErrors({ ...env, VERCEL_ENV: 'preview', VERCEL_URL: deployment.url, VERCEL_GIT_COMMIT_REF: 'otw/customer-acquisition-build-001' }).length) throw new Error('unsafe_staging_bindings');
   if (!isAbsolute(env.OTW_QA_PLAYWRIGHT_MODULE ?? '')) throw new Error('pinned_browser_tool_required');
   const version = require(join(env.OTW_QA_PLAYWRIGHT_MODULE, 'package.json')).version;
   if (version !== '1.60.0') throw new Error('unexpected_playwright_version');

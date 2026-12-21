@@ -1,5 +1,5 @@
 import { resolveDeliveryFeeMilesRequired } from '@/lib/delivery-fee-settlement';
-import { deliveryCollectionActive, deliveryPaymentUnavailable } from '@/lib/delivery-activation';
+import { deliveryBookingAvailableFor, deliveryCollectionActive, deliveryPaymentUnavailable } from '@/lib/delivery-activation';
 import { releaseCardAttempt } from '@/lib/release-card-attempt';
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
@@ -29,6 +29,9 @@ export async function POST(req: Request, { params }: RouteParams) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (!deliveryBookingAvailableFor(user.email)) {
+    return NextResponse.json({ error: 'Synthetic payment requires a test customer.' }, { status: 403 });
   }
 
   const { id } = await params;

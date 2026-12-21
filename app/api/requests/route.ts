@@ -1,6 +1,6 @@
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
-import { deliveryOperationsActive, deliveryProgramActive, restrictedDeliveryProgram } from '@/lib/delivery-activation';
+import { deliveryBookingAvailableFor, deliveryProgramActive, restrictedDeliveryProgram } from '@/lib/delivery-activation';
 import { bookingAttempt,BookingConflict,createFeeBooking,findBooking } from '@/lib/booking-replay';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -120,10 +120,21 @@ export async function POST(req: Request) {
     const data = requestSchema.parse(body);
     const program = restrictedDeliveryProgram(data.serviceType, data.otwTrueBenefitType);
     const programActive = deliveryProgramActive(data.serviceType, data.otwTrueBenefitType);
+    const key = z.string().uuid().safeParse(req.headers.get('idempotency-key'));
+    const replayResponse = (row: { id: string; paymentRequired: boolean; deliveryFeeCents: number | null; deliveryFeePaid: boolean }) => NextResponse.json({
+      id: row.id, paymentRequired: row.paymentRequired, deliveryFeeCents: row.deliveryFeeCents,
+      deliveryPaymentRequired: row.paymentRequired && !row.deliveryFeePaid && Number(row.deliveryFeeCents) > 0, replayed: true,
+    });
+    // A hold or test-window expiry must not turn an existing booking retry into
+    // a new planning lead. Reading history does not reopen collection/dispatch.
+    if (key.success) {
+      const previous = await findBooking(user.id, bookingAttempt('order', key.data, data));
+      if (previous) return replayResponse(previous.request);
+    }
 
     // Capture demand separately from operational orders. Never create a delivery,
     // payment intent, wallet debit or dispatch job in lead-only mode.
-    if (!deliveryOperationsActive() || !programActive) {
+    if (!deliveryBookingAvailableFor(user.email) || !programActive) {
       if (data.isScheduled && (!data.scheduledFor || Date.parse(data.scheduledFor) <= Date.now())) {
         return NextResponse.json({ error: 'Choose a future service date and time.' }, { status: 400 });
       }
@@ -202,15 +213,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ id: lead.id, leadOnly: true, proposalAvailable: readPreliminaryProposal(lead.metadata) !== null, estimatedPriceCents: savedEstimate.success ? savedEstimate.data.profitEstimate?.priceCents ?? null : null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
-    const key=z.string().uuid().safeParse(req.headers.get('idempotency-key'));
     if(!key.success) return NextResponse.json({error:'A booking ID is required. Refresh the form.'},{status:400});
     const attempt=bookingAttempt('order',key.data,data);
-    const replayResponse=(row:{id:string;paymentRequired:boolean;deliveryFeeCents:number|null;deliveryFeePaid:boolean})=>NextResponse.json({
-      id:row.id,paymentRequired:row.paymentRequired,deliveryFeeCents:row.deliveryFeeCents,
-      deliveryPaymentRequired:row.paymentRequired&&!row.deliveryFeePaid&&Number(row.deliveryFeeCents)>0,replayed:true
-    });
-    const previous=await findBooking(user.id,attempt);
-    if(previous) return replayResponse(previous.request);
     const otwTrueEntitlement = await syncOtwTrueEmployeeAccessForUser(prisma, {
       userId: user.id,
       email: user.email,
@@ -344,7 +348,7 @@ export async function POST(req: Request) {
         });
       }
 
-      await sendZapierWebhook('job_request_created', {
+      if (process.env.OTW_SYNTHETIC_STAGING !== 'true') await sendZapierWebhook('job_request_created', {
         schemaVersion: 1,
         requestId: result.request.id,
         submittedAt: new Date().toISOString(),
@@ -409,7 +413,7 @@ export async function POST(req: Request) {
         source: 'otw_webapp',
       });
 
-      if (canSendSlackOtwRequestAlerts()) {
+      if (process.env.OTW_SYNTHETIC_STAGING !== 'true' && canSendSlackOtwRequestAlerts()) {
         try {
           await sendSlackOtwRequestAlert({
             requestId: result.request.id,
@@ -489,7 +493,7 @@ export async function POST(req: Request) {
     const deliveryClientSecret: string | null = null;
     const deliveryPaymentIntentId: string | null = request.deliveryPaymentIntentId ?? null;
 
-    await sendZapierWebhook('job_request_created', {
+    if (process.env.OTW_SYNTHETIC_STAGING !== 'true') await sendZapierWebhook('job_request_created', {
       schemaVersion: 1,
       requestId: request.id,
       submittedAt: new Date().toISOString(),
@@ -552,7 +556,7 @@ export async function POST(req: Request) {
       source: 'otw_webapp',
     });
 
-    if (canSendSlackOtwRequestAlerts()) {
+    if (process.env.OTW_SYNTHETIC_STAGING !== 'true' && canSendSlackOtwRequestAlerts()) {
       try {
         await sendSlackOtwRequestAlert({
           requestId: request.id,

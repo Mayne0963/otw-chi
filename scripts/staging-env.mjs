@@ -31,6 +31,9 @@ export function stagingEnvironmentErrors(env) {
   }
   const branchPreview = env.VERCEL_ENV === 'preview' && isStagingBranch;
   const synthetic = env.OTW_SYNTHETIC_STAGING === 'true';
+  if (env.OTW_STAGING_DELIVERY_BOOKING === 'true' && (!branchPreview || !synthetic)) {
+    return ['Synthetic delivery booking is restricted to the designated isolated Preview branch.'];
+  }
   if (!branchPreview && !synthetic) return [];
 
   const errors = [];
@@ -62,6 +65,17 @@ export function stagingEnvironmentErrors(env) {
 
   if (env.OTW_DELIVERY_OPERATIONS_ACTIVE !== 'false') {
     errors.push('OTW_DELIVERY_OPERATIONS_ACTIVE must be explicitly disabled for staging.');
+  }
+
+  if (env.OTW_STAGING_DELIVERY_BOOKING === 'true') {
+    let restrictedRole = false;
+    try { restrictedRole = new URL(env.DATABASE_URL).username === 'otw_synthetic_runtime'; } catch {}
+    if (!restrictedRole || env.OTW_STAGING_DB_NAME !== 'otw_synthetic_staging' ||
+        !/^[a-z0-9][a-z0-9.-]*\.vercel\.app$/i.test(env.VERCEL_URL ?? '') ||
+        !Number.isFinite(Date.parse(env.OTW_STAGING_DELIVERY_BOOKING_UNTIL ?? '')) ||
+        /unconfigured/i.test(env.STRIPE_SECRET_KEY ?? '') || /unconfigured/i.test(env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '')) {
+      errors.push('Synthetic delivery booking requires the restricted synthetic database role, Preview hostname, configured test keys and an expiry timestamp.');
+    }
   }
 
   for (const key of ['OTW_PASSENGER_OPERATIONS_ACTIVE', 'OTW_ROADSIDE_OPERATIONS_ACTIVE', 'OTW_STRIPE_DRIVER_PAYOUTS_ACTIVE']) {
@@ -131,4 +145,12 @@ export function stagingEnvironmentErrors(env) {
   }
 
   return errors;
+}
+
+export function stagingDeliveryBookingAvailable(env, now = Date.now()) {
+  const remaining = Date.parse(env.OTW_STAGING_DELIVERY_BOOKING_UNTIL ?? '') - now;
+  return env.OTW_STAGING_DELIVERY_BOOKING === 'true' &&
+    env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === stagingBranch &&
+    env.OTW_SYNTHETIC_STAGING === 'true' && env.OTW_DELIVERY_OPERATIONS_ACTIVE === 'false' &&
+    remaining > 0 && remaining <= 2 * 60 * 60 * 1000 && stagingEnvironmentErrors(env).length === 0;
 }

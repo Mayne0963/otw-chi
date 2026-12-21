@@ -36,6 +36,13 @@ export async function resolveCheckoutPlan(input: { plan?: string; planId?: strin
 
 // Payment redirects must not be derived from caller-controlled request headers.
 export function billingOrigin() {
+  if (process.env.OTW_SYNTHETIC_STAGING === 'true') {
+    const host = process.env.VERCEL_URL ?? '';
+    if (process.env.VERCEL_ENV !== 'preview' || !/^[a-z0-9][a-z0-9.-]*\.vercel\.app$/i.test(host)) {
+      throw new Error('Invalid staging billing origin');
+    }
+    return new URL('https://' + host).origin;
+  }
   const configured = process.env.NEXT_PUBLIC_APP_URL;
   if (!configured && process.env.NODE_ENV === 'development') return 'http://localhost:3000';
   if (!configured) throw new Error('Missing billing origin');
