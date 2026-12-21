@@ -10,3 +10,11 @@
 | DEF-06 | Guest probes to /business, /ride and an unknown path ended at sign-in. | Recorded browser responses. Confirm intended public routes before changing access rules. | Investigation pending. |
 | DEF-07 | Nine visible anonymous booking controls lacked associated labels in the live mobile sample. | Added stable IDs and label associations. Isolated mobile Chromium found all eleven tested controls by label and reached them by Tab, with no unnamed visible controls. | Development; hosted verification pending. |
 | DEF-08 | Contact invalid submissions had no visible feedback, storage failure interrupted the form, and confirmation read asynchronous search parameters synchronously. | Accessible field and form errors, retained values, pending state and awaited confirmation. Three isolated PostgreSQL tests and mobile browser checks passed. | Development; hosted verification pending. |
+
+## Real sandbox follow-up
+
+- Country mapping dropped current ISO country values from provider customer creation. Corrected using the existing country catalog. Six local regressions and real sandbox country US verification passed on 3e2367e.
+- Administrator invoice summary claimed delivery had not started after a recorded release. List and detail now display historical release without claiming payment. Eight hosted postflight checks passed on 31b9940.
+- Accepted agreement text had low light-theme contrast. Corrected theme colors measured 5.47 light and 12.34 dark in hosted rendering. Customer links during access holds are now withheld with an unavailable message; this conditional view has three local rendering regressions.
+
+These corrections do not establish complete enterprise readiness. Payment collection and the remaining requirement matrix remain open.

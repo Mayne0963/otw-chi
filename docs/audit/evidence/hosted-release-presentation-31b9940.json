@@ -1,0 +1,74 @@
+{
+  "checks": [
+    {
+      "check": "recorded_release_visible",
+      "passed": true
+    },
+    {
+      "check": "release_not_confused_with_payment",
+      "passed": true
+    },
+    {
+      "check": "stale_not_started_message_absent",
+      "passed": true
+    },
+    {
+      "check": "detail_retains_release_history",
+      "passed": true
+    },
+    {
+      "check": "light_acceptance_contrast",
+      "passed": true
+    },
+    {
+      "check": "dark_acceptance_contrast",
+      "passed": true
+    },
+    {
+      "check": "test_publishing_controls_closed",
+      "passed": true
+    },
+    {
+      "check": "admin_logout_denies_followup",
+      "passed": true
+    }
+  ],
+  "contrasts": [
+    {
+      "theme": "light",
+      "foreground": [
+        4,
+        120,
+        87
+      ],
+      "background": [
+        254.70588235294116,
+        254.6078431372549,
+        254.31372549019608
+      ],
+      "contrast": 5.465653695695598,
+      "singularTerm": true
+    },
+    {
+      "theme": "dark",
+      "foreground": [
+        110,
+        231,
+        183
+      ],
+      "background": [
+        17.509803921568626,
+        17.509803921568626,
+        17.509803921568626
+      ],
+      "contrast": 12.338699056479062,
+      "singularTerm": true
+    }
+  ],
+  "revision": "31b99401eb30cfd2c855a5dd145ca48a7f6cce0a",
+  "deployment": "dpl_EJA9HTMiQkrbfBCLJkK7mLmtWDSy",
+  "CI": "all four workflows passed",
+  "scope": "read-only administrator release history and acceptance presentation",
+  "new_provider_objects": false,
+  "production_changed": false
+}

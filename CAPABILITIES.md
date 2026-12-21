@@ -85,4 +85,5 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Preliminary proposal to selected business membership review | Staging verified | Hosted 22be93d passed 26 mobile checks, explicit plan choice, linked intake, replay, changed-plan conflict, customer status and account denial. One pending request reconciled with zero billing effects. Hosted agreement and provider invoice journey pending. |
 
-| Agreement and invoice release presentation | Tested | Local theme contrast, historical release status and gated invoice-link rendering verified. Hosted final presentation check pending. |
+| Agreement acceptance readability and administrator release history | Staging verified | Hosted 31b9940 passed eight read-only checks with controls off, stable theme contrast, release history and logout denial. |
+| Customer invoice access hold presentation | Tested | Three rendering regressions retain agreement history, withhold unavailable payment links and deny anonymous reads. Hosted owning-account hold check remains open. |
