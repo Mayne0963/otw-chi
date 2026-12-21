@@ -1,0 +1,27 @@
+{
+  "applicationDatabase": "otw_synthetic_staging",
+  "authDatabase": "otw_staging",
+  "source": "independent scoped read-only Neon queries",
+  "fixtures": [
+    {
+      "email": "qa-auth-1797875940472-d5dc5ac604@example.invalid",
+      "role": "CUSTOMER",
+      "profiles": 1,
+      "requests": 0,
+      "payments": 0,
+      "memberships": 0,
+      "wallets": 0,
+      "activeAuthSessions": 0
+    },
+    {
+      "email": "qa-auth-1797876166564-1fdeb15543@example.invalid",
+      "role": "CUSTOMER",
+      "profiles": 1,
+      "requests": 0,
+      "payments": 0,
+      "memberships": 0,
+      "wallets": 0,
+      "activeAuthSessions": 0
+    }
+  ]
+}

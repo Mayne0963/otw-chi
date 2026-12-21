@@ -1,0 +1,94 @@
+{
+  "checks": [
+    {
+      "name": "source_bound_to_deployment",
+      "passed": true
+    },
+    {
+      "name": "middleware_and_functions_node_22",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/pricing",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/pricing",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/pricing/compare",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/pricing/compare",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/faq",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/faq",
+      "passed": true
+    },
+    {
+      "name": "faq_keyboard_disclosure",
+      "passed": true
+    },
+    {
+      "name": "faq_mobile_width",
+      "passed": true
+    },
+    {
+      "name": "faq_light_text_contrast",
+      "passed": false
+    }
+  ],
+  "outcome": "failed",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "stage": "teardown",
+  "lastCheck": "faq_light_text_contrast",
+  "deployment": {
+    "id": "dpl_7TR7qkPA3FY1PnTzo8eCccWaBdAy",
+    "url": "otw-4zi8oae30-amaris-projects-711b2577.vercel.app",
+    "sourceSha": "d5b654711a8855c6bc752f4b7d06a7f1c4d9193b",
+    "runtimes": [
+      "nodejs22.x"
+    ]
+  },
+  "browser": {
+    "playwright": "1.60.0",
+    "chromium": "159.0.8154.108",
+    "channel": "chrome"
+  },
+  "contrast": {
+    "light": [
+      {
+        "name": "intro",
+        "color": "rgb(190, 137, 4)",
+        "background": [
+          252,
+          251,
+          248
+        ],
+        "ratio": 2.9977962878684723
+      },
+      {
+        "name": "service_link",
+        "color": "rgb(190, 137, 4)",
+        "background": [
+          252,
+          251,
+          248
+        ],
+        "ratio": 2.9977962878684723
+      }
+    ]
+  },
+  "error": "faq_light_text_contrast",
+  "cancelledBackgroundRoutes": 3
+}

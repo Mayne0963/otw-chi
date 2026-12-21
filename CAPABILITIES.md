@@ -81,7 +81,7 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Lead intake qualification trust boundary | Staging verified | Hosted 09054f0 verifies public metadata isolation, source rejection, anonymous denial and authenticated source persistence. Pipeline exclusion has PostgreSQL evidence. Hosted admin rendering remains open. |
 
-| Automatic in-account recurring business proposals | Staging verified | Hosted 89599fb passed 18 mobile checks, replay, reload, anonymous denial and second-account isolation. One saved proposal reconciled to its forecast. Email and full agreement/invoice journey remain open. |
+| Automatic in-account recurring business proposals | Staging verified | Hosted 89599fb passed 18 mobile checks, replay, reload, anonymous denial and second-account isolation. One saved proposal reconciled to its forecast. Email and custom service agreement/invoice conversion remain open; selected fixed membership invoicing has separate evidence. |
 
 | Preliminary proposal to selected business membership review | Staging verified | Hosted 22be93d passed 26 mobile checks, explicit plan choice, linked intake, replay, changed-plan conflict, customer status and account denial. One pending request reconciled with zero billing effects. Hosted agreement and provider invoice journey pending. |
 
@@ -90,4 +90,8 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Business invoice sandbox collection and native-event reconciliation | Staging verified | Preview 4f31787: API-driven test Visa collection of 69900 cents, two original signed events and four replays reconcile to one receipt. Independent provider PaymentIntent and captured-charge reads agree. Hosted card entry and unattended callback delivery remain open. |
 | Repeatable invoice collection QA harness | Tested | Five offline guard checks cover environment, fixture, event scope, signatures and forwarding. Hosted native collection exercised the harness before the final charge assertion and already-paid guard additions; fresh-fixture rerun of that final version remains open. |
-| Node 22 and exact pnpm installation enforcement | Staging verified | e614272 passed fresh CI install and Preview install with actual version output, eight offline QA checks and all four workflows. Effective build uses Node 22; middleware runtime 24.x remains separate follow-up. No production settings changed. |
+| Node 22 and exact pnpm installation enforcement | Staging verified | e614272 passed fresh CI install and Preview install with actual version output, eight offline QA checks and all four workflows. Effective build uses Node 22; middleware alignment was subsequently verified on cc8dea3. No production settings changed. |
+
+| Explicit Node middleware runtime alignment | Staging verified | cc8dea3 reports Node 22 for middleware and all app functions. Two 27-check mobile password journeys passed; production project settings unchanged. |
+| Public FAQ content and discoverability | Staging verified | cc8dea3: public HTTP 200, native keyboard disclosure, mobile width, footer link and sitemap code. Sample text contrast 6.85 light and 11.59 dark. No production release or whole-site accessibility claim. |
+| Contained reusable mobile auth QA launcher | Staging verified | Fresh run ID and completed-artifact checks, private child diagnostics and explicit failure states. Actual hosted rerun passed 27 checks; sixteen offline guard checks passed. Pinned external Playwright/Chrome provisioning and unattended CI remain open. |

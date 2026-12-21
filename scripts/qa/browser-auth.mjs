@@ -10,7 +10,7 @@ import { faqContrastSamples, protectedBrowserRequest, verifyBrowserDeployment } 
 const env = process.env;
 const exec = promisify(execFile);
 const require = createRequire(import.meta.url);
-const report = { checks: [], outcome: 'started', viewport: { width: 390, height: 844 } };
+const report = { runId: env.OTW_QA_RUN_ID, checks: [], outcome: 'started', viewport: { width: 390, height: 844 } };
 let browser, context, page, origin;
 let routingFailures = 0;
 let closing = false;
@@ -185,6 +185,7 @@ catch (error) {
     report.routingFailures = routingFailures;
     process.exitCode = 1;
   }
+  report.completedAt = new Date().toISOString();
   save();
   console.log(JSON.stringify(report));
 }

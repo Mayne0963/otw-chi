@@ -1,0 +1,182 @@
+{
+  "runId": "9ca4b44b-451c-4e95-8b5f-f8a25a0de5a8",
+  "checks": [
+    {
+      "name": "source_bound_to_deployment",
+      "passed": true
+    },
+    {
+      "name": "middleware_and_functions_node_22",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/pricing",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/pricing",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/pricing/compare",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/pricing/compare",
+      "passed": true
+    },
+    {
+      "name": "anonymous_http_/faq",
+      "passed": true
+    },
+    {
+      "name": "anonymous_page_/faq",
+      "passed": true
+    },
+    {
+      "name": "faq_keyboard_disclosure",
+      "passed": true
+    },
+    {
+      "name": "faq_mobile_width",
+      "passed": true
+    },
+    {
+      "name": "faq_light_text_contrast",
+      "passed": true
+    },
+    {
+      "name": "faq_dark_text_contrast",
+      "passed": true
+    },
+    {
+      "name": "anonymous_dashboard_denied",
+      "passed": true
+    },
+    {
+      "name": "browser_registration",
+      "passed": true
+    },
+    {
+      "name": "new_session_customer",
+      "passed": true
+    },
+    {
+      "name": "reload_restores_session",
+      "passed": true
+    },
+    {
+      "name": "customer_admin_denied",
+      "passed": true
+    },
+    {
+      "name": "mobile_width",
+      "passed": true
+    },
+    {
+      "name": "browser_logout",
+      "passed": true
+    },
+    {
+      "name": "logout_clears_session",
+      "passed": true
+    },
+    {
+      "name": "wrong_password_rejected",
+      "passed": true
+    },
+    {
+      "name": "wrong_password_no_session",
+      "passed": true
+    },
+    {
+      "name": "correct_password_login",
+      "passed": true
+    },
+    {
+      "name": "login_restores_owner",
+      "passed": true
+    },
+    {
+      "name": "browser_logout",
+      "passed": true
+    },
+    {
+      "name": "logout_clears_session",
+      "passed": true
+    },
+    {
+      "name": "no_routing_failures",
+      "passed": true
+    }
+  ],
+  "outcome": "passed",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "stage": "teardown",
+  "lastCheck": "no_routing_failures",
+  "deployment": {
+    "id": "dpl_86e8sAKK1YNiZV5R2j9diEtT7pB2",
+    "url": "otw-91ooqz5ib-amaris-projects-711b2577.vercel.app",
+    "sourceSha": "cc8dea3018d7e2ce3810c2c69d56265b3e565b5a",
+    "runtimes": [
+      "nodejs22.x"
+    ]
+  },
+  "browser": {
+    "playwright": "1.60.0",
+    "chromium": "159.0.8154.108",
+    "channel": "chrome"
+  },
+  "contrast": {
+    "light": [
+      {
+        "name": "intro",
+        "color": "rgb(146, 64, 14)",
+        "background": [
+          252,
+          251,
+          248
+        ],
+        "ratio": 6.85149304289513
+      },
+      {
+        "name": "service_link",
+        "color": "rgb(146, 64, 14)",
+        "background": [
+          252,
+          251,
+          248
+        ],
+        "ratio": 6.85149304289513
+      }
+    ],
+    "dark": [
+      {
+        "name": "intro",
+        "color": "rgb(232, 196, 104)",
+        "background": [
+          13,
+          13,
+          13
+        ],
+        "ratio": 11.593792647405557
+      },
+      {
+        "name": "service_link",
+        "color": "rgb(232, 196, 104)",
+        "background": [
+          13,
+          13,
+          13
+        ],
+        "ratio": 11.593792647405557
+      }
+    ]
+  },
+  "fixtureEmail": "qa-auth-1797876166564-1fdeb15543@example.invalid",
+  "cancelledBackgroundRoutes": 2,
+  "completedAt": "2026-12-21T18:03:23.316Z"
+}
