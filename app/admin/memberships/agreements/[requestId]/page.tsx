@@ -23,7 +23,7 @@ const messages = {
   disabled: 'Agreement publishing is disabled.',
   unavailable: 'An account-owned request with a prepared billing workflow is required.',
   invalid: 'Check the approved terms, expiry, price and service limit.',
-  'invoice-released': 'The invoice is available in the account owner’s membership portal.',
+  'invoice-released': 'Invoice release recorded for the account owner’s membership portal.',
   'invoice-disabled': 'Invoice release is disabled.',
   'invoice-unavailable': 'A matching Stripe draft and accepted agreement are required.',
   'invoice-review': 'Check the Stripe invoice. A pending release can be reconciled from this page.',
@@ -83,7 +83,7 @@ export default async function AdminBusinessAgreementPage({ params, searchParams 
           <BusinessAgreementTerms agreement={current} />
           {delivery?.releasedAt && delivery.agreementId === current.id && (
             <>
-              <p>Invoice available in membership portal.</p>
+              <p>Invoice release recorded in membership portal.</p>
               <BusinessInvoicePaymentSummary providerPaidCents={delivery.providerPaidCents}
                 verifiedCents={verified?._sum.amountCents ?? 0} reconciledAt={delivery.reconciledAt} />
             </>
