@@ -18,3 +18,9 @@ The schema-only branch limitation has a verified alternative. The dedicated data
 Development Preview settings now point to that exact database. The build guard validates both hostname and database name. The existing isolated Auth provider is retained. These checks establish a synthetic database target. Current hosted sign-in and transactional journeys still require independent verification on the exact candidate.
 
 Preview 0d733af verified the current isolated Auth provider through the app's normal registration, password and session routes. Read-only application-database evidence confirmed identity provisioning inside the OTW project. An inactive authenticated passenger request produced one preliminary lead and no order or payment. Hosted reset delivery and test checkout remain open.
+
+## Current scoped business payment evidence
+
+The isolated OTW database now has all 57 migrations. Preview 4f31787 collected the accepted 69900-cent business test invoice through the Stripe test API. Two original signed native events and four replays reconciled to one receipt; independent provider funding reads agreed. This does not verify hosted card entry, permanent callbacks, refunds or payouts. Development QA commit 883aeb2 passed all four GitHub workflows and reached READY Preview. See [collection evidence](evidence/hosted-invoice-collection-4f31787.json), [funding evidence](evidence/hosted-invoice-funding-4f31787.json) and [CI evidence](evidence/invoice-qa-ci-883aeb2.json). Production unchanged.
+
+Vercel deployment metadata shows mixed Node versions: build config and middleware 24.x, normal application functions 22.x. Effective build/runtime consistency needs follow-up; no project configuration change was made.
