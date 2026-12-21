@@ -1,0 +1,13 @@
+{
+  "invoiceId": "in_1UoxJRIf604nDMJuO5nG4ql5",
+  "providerStatus": "paid",
+  "amountPaid": 69900,
+  "receipts": 1,
+  "capturedCents": 69900,
+  "refundedCents": 0,
+  "fundingStatus": "succeeded",
+  "livemode": false,
+  "providerPaidCents": 69900,
+  "reconciled": true,
+  "checkedAt": "2026-12-21T04:13:05.786Z"
+}

@@ -1,0 +1,136 @@
+{
+  "events": [
+    {
+      "status": 200,
+      "outcome": "forwarded",
+      "eventId": "evt_1UoxxLIf604nDMJu4h5mcU6X",
+      "type": "invoice.payment_succeeded",
+      "attempt": 1
+    },
+    {
+      "status": 200,
+      "outcome": "forwarded",
+      "eventId": "evt_1UoxxLIf604nDMJue0SkFUGW",
+      "type": "invoice.paid",
+      "attempt": 1
+    },
+    {
+      "status": 200,
+      "outcome": "forwarded",
+      "eventId": "evt_1UoxxLIf604nDMJu4h5mcU6X",
+      "type": "invoice.payment_succeeded",
+      "replay": true
+    },
+    {
+      "status": 200,
+      "outcome": "forwarded",
+      "eventId": "evt_1UoxxLIf604nDMJu4h5mcU6X",
+      "type": "invoice.payment_succeeded",
+      "replay": true
+    },
+    {
+      "status": 200,
+      "outcome": "forwarded",
+      "eventId": "evt_1UoxxLIf604nDMJue0SkFUGW",
+      "type": "invoice.paid",
+      "replay": true
+    },
+    {
+      "status": 200,
+      "outcome": "forwarded",
+      "eventId": "evt_1UoxxLIf604nDMJue0SkFUGW",
+      "type": "invoice.paid",
+      "replay": true
+    }
+  ],
+  "checks": [
+    {
+      "name": "verified_cli_version",
+      "passed": true
+    },
+    {
+      "name": "no_enabled_sandbox_callbacks",
+      "passed": true
+    },
+    {
+      "name": "designated_synthetic_database",
+      "passed": true
+    },
+    {
+      "name": "owned_synthetic_invoice",
+      "passed": true
+    },
+    {
+      "name": "cli_uses_bound_sandbox",
+      "passed": true
+    },
+    {
+      "name": "original_signing_secret_bound",
+      "passed": true
+    },
+    {
+      "name": "unpaid_exact_test_amount",
+      "passed": true
+    },
+    {
+      "name": "test_payment_method",
+      "passed": true
+    },
+    {
+      "name": "provider_paid_exact_amount",
+      "passed": true
+    },
+    {
+      "name": "one_verified_test_receipt",
+      "passed": true
+    },
+    {
+      "name": "original_event_replay_accepted",
+      "passed": true
+    },
+    {
+      "name": "original_event_replay_accepted",
+      "passed": true
+    },
+    {
+      "name": "original_event_replay_accepted",
+      "passed": true
+    },
+    {
+      "name": "original_event_replay_accepted",
+      "passed": true
+    },
+    {
+      "name": "receipt_unchanged_after_replays",
+      "passed": true
+    },
+    {
+      "name": "provider_paid_reconciled",
+      "passed": true
+    }
+  ],
+  "paymentInterface": "Stripe test API",
+  "nativeSignatureRelay": true,
+  "deployment": {
+    "id": "dpl_4UmseUeb517wwaRWRuhQtvrzKKxs",
+    "url": "otw-hfabitvt2-amaris-projects-711b2577.vercel.app",
+    "target": "preview"
+  },
+  "chargesEnabled": false,
+  "invoiceId": "in_1UoxJRIf604nDMJuO5nG4ql5",
+  "requestId": "cmxwpwmpt000602q6x15u78xd",
+  "expectedCents": 69900,
+  "initialProviderStatus": "open",
+  "operation": "pay_test_invoice",
+  "provider": {
+    "status": "paid",
+    "paidCents": 69900,
+    "livemode": false
+  },
+  "receipt": {
+    "count": 1,
+    "cents": 69900,
+    "livemode": false
+  },
+  "outcome": "reconciled"
+}

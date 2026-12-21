@@ -44,5 +44,8 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      - name: Isolated invoice QA guards
+        run: node --test scripts/qa/stripe-invoice-guards.checks.mjs
+
       - name: Build (no secrets)
         run: pnpm run build

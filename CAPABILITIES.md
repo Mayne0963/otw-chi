@@ -87,3 +87,6 @@ Status vocabulary is Missing, In development, Implemented, Tested, Staging verif
 
 | Agreement acceptance readability and administrator release history | Staging verified | Hosted 31b9940 passed eight read-only checks with controls off, stable theme contrast, release history and logout denial. |
 | Customer invoice access hold presentation | Tested | Three rendering regressions retain agreement history, withhold unavailable payment links and deny anonymous reads. Hosted owning-account hold check remains open. |
+
+| Business invoice sandbox collection and native-event reconciliation | Staging verified | Preview 4f31787: API-driven test Visa collection of 69900 cents, two original signed events and four replays reconcile to one receipt. Independent provider PaymentIntent and captured-charge reads agree. Hosted card entry and unattended callback delivery remain open. |
+| Repeatable invoice collection QA harness | Tested | Five offline guard checks cover environment, fixture, event scope, signatures and forwarding. Hosted native collection exercised the harness before the final charge assertion and already-paid guard additions; fresh-fixture rerun of that final version remains open. |

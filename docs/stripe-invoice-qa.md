@@ -1,0 +1,19 @@
+# Synthetic invoice collection verification
+
+Use `scripts/qa/stripe-invoice-collection.mjs` only against the isolated OTW branch Preview and an already reviewed, accepted, released synthetic test invoice. It creates a Stripe test Visa payment method, pays that invoice through Stripe, forwards original native signed events over a loopback relay, and checks the receipt after repeated events. It creates no membership or operational order. This is API payment evidence, not hosted card-entry evidence.
+
+Prerequisites: Node 22, the committed frozen pnpm dependency graph with Prisma generated, Vercel CLI authenticated to the OTW project, and Stripe CLI 1.56.4. The verified macOS x86_64 release archive SHA256 was `bef034e71e328084da587d62247e2afc29ca3dd3743e548018954f96077b7dd7`; other platforms require their own official release checksum. Do not replace the system CLI automatically. The older installed CLI 1.25.0 did not support the restricted sandbox key.
+
+Independently inspect the immutable Preview source revision using Vercel deployment metadata, then set these nonsecret runner variables: `OTW_QA_VERCEL_CLI`, `OTW_QA_VERCEL_SCOPE`, `OTW_QA_STRIPE_CLI`, `OTW_QA_DEPLOYMENT_ID`, `OTW_QA_PREVIEW_URL`, `OTW_QA_INVOICE_ID` and an absolute `OTW_QA_RESULT_FILE`. Set `OTW_QA_PAY_TEST_INVOICE=true` only for the designated new test fixture. Load credentials through the linked project's branch-specific Preview environment:
+
+```sh
+vercel env run -e preview --git-branch otw/customer-acquisition-build-001 --project otw-chi --scope amaris-projects-711b2577 -- node scripts/qa/stripe-invoice-collection.mjs
+```
+
+Never put credentials in command arguments, reports or repository files. The harness verifies the exact authenticated READY Preview ID and hostname, isolated database and Auth bindings, disabled outbound integrations, test keys, future provider lease and synthetic owner-bound agreement. It checks the sandbox has no enabled webhook endpoints, the CLI uses the same account and its signing secret already matches the Preview. It does not rotate secrets, create a public tunnel or re-sign provider events. The CLI config is private and temporary. The listener accepts loopback traffic only, verifies signatures and forwards only the selected invoice's events. Connected-account, live and malformed events are rejected; other invoice events are acknowledged without forwarding. Redirects are refused.
+
+The provider payment idempotency keys derive from the invoice ID. Keep those keys on retries. Stripe rejects `paid_out_of_band` together with `payment_method`, even when the former is false; omit that parameter for normal capture. Do not mark an invoice paid out of band as a substitute for collection. A fresh native-event verification needs a fresh unpaid fixture. An already paid fixture stops before the listener or any new provider write; verify its saved evidence and current funding read-only instead. A listener-only run records `awaiting_payment` and closes; it is not an interactive waiting service.
+
+Success requires exactly one correct owner-bound test receipt, the provider-paid amount, captured test funding and unchanged receipts after two replays of each received original event. A failure report is evidence of failure, not completion. Review all report fields before committing a sanitized copy. The initial hosted run's separate independent funding read corroborated its receipt, payment intent and captured charge; the final harness incorporates the charge check. Hosted card entry, provider email, permanent callback delivery and automated unattended scheduling remain separate work.
+
+Offline guard checks run in CI with `node --test scripts/qa/stripe-invoice-guards.checks.mjs`. They cover exact Preview binding, unsafe integrations and connections, owner/fixture mismatch, live and connected events, signatures, foreign invoices, preservation of the original payload and upstream failures.
