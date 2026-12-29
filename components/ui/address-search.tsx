@@ -100,6 +100,8 @@ export function AddressSearch({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
   const searchRequestIdRef = useRef(0);
+  // Text that came from a chosen address, so it must not trigger another search.
+  const settledQueryRef = useRef<string | null>(value || null);
   const localResultCacheRef = useRef<Map<string, GeocodedAddress[]>>(new Map());
   const errorId = useId();
   const platformHint = getPlatformHint();
@@ -131,6 +133,13 @@ export function AddressSearch({
   useEffect(() => {
     if (searchTimeoutRef.current) {
       clearTimeout(searchTimeoutRef.current);
+    }
+
+    if (settledQueryRef.current === query) {
+      searchRequestIdRef.current += 1;
+      setIsLoading(false);
+      setIsOpen(false);
+      return;
     }
 
     const trimmedQuery = query.trim().replace(/\s+/g, " ");
@@ -181,6 +190,7 @@ export function AddressSearch({
   }, [query]);
 
   const handleSelect = (address: GeocodedAddress) => {
+    settledQueryRef.current = address.formattedAddress;
     setQuery(address.formattedAddress);
     setIsOpen(false);
     onSelect(address);
@@ -324,7 +334,10 @@ export function AddressSearch({
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            settledQueryRef.current = null;
+            setQuery(e.target.value);
+          }}
           onKeyDown={handleKeyDown}
           onFocus={() => results.length > 0 && setIsOpen(true)}
           placeholder={placeholder}

@@ -18,7 +18,7 @@ export default function HomePage() {
           </div>
           
           <h1 className="text-4xl font-bold tracking-tight sm:text-6xl lg:text-7xl">
-            Your business moves.
+            Your business moves.{' '}
             <br className="hidden sm:block" />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-otwGold via-yellow-200 to-otwGold">
               We handle the miles.

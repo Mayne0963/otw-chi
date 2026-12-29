@@ -30,6 +30,7 @@ export async function sendTransactionalEmail(input: {
   text: string;
   idempotencyKey?: string;
   from?: string;
+  replyTo?: string;
 }) {
   const apiKey = normalizeText(process.env.RESEND_API_KEY);
   if (!apiKey) {
@@ -50,6 +51,7 @@ export async function sendTransactionalEmail(input: {
       subject: input.subject,
       html: input.html,
       text: input.text,
+      ...(input.replyTo ? { reply_to: input.replyTo } : {}),
     }),
   });
 
