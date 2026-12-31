@@ -1,5 +1,7 @@
 'use server';
 
+import { afterResponse } from '@/lib/after-response';
+import { notifyOwner } from '@/lib/owner-notification';
 import { revalidatePath } from 'next/cache';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
@@ -77,6 +79,11 @@ export async function createTicketAction(formData: FormData) {
     },
     select: { id: true },
   });
+
+  await afterResponse(() => notifyOwner({
+    key: `support-${created.id}`, subject: 'New OTW support ticket', replyTo: user.email,
+    fields: [['Name', user.name], ['Email', user.email], ['Subject', subject], ['Message', message], ['Reference', created.id]],
+  }));
 
   void tryCreateSupportAnalyticsEvent({
     sessionId,

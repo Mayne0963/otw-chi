@@ -16,6 +16,12 @@ export function canSendTransactionalEmails() {
   return Boolean(normalizeText(process.env.RESEND_API_KEY));
 }
 
+/** Resend's shared sender only reaches the account owner, so customers need a verified FROM_EMAIL. */
+export function canEmailCustomers() {
+  const from = normalizeText(process.env.FROM_EMAIL).toLowerCase();
+  return canSendTransactionalEmails() && Boolean(from) && !from.endsWith('resend.dev');
+}
+
 export class TransactionalEmailError extends Error {
   constructor(public status: number) {
     super(`Resend email request failed with status ${status}`);
