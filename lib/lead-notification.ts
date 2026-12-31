@@ -32,8 +32,10 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
   const m = record(metadataValue);
   const stops = Array.isArray(m.intermediateStops)
     ? m.intermediateStops.map(stop => text(record(stop).address)).filter(Boolean).join(' → ') : null;
-  const scheduled = text(m.scheduledFor);
-  const scheduledDate = scheduled ? new Date(scheduled) : null;
+  const when = (value: unknown) => {
+    const date = new Date(text(value) ?? NaN);
+    return Number.isNaN(date.getTime()) ? null : formatIndianaTime(date);
+  };
   return [
     ['Business', text(m.businessName)],
     ['Plan', text(m.planName)],
@@ -42,8 +44,8 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
     ['Pickup', text(m.pickup)],
     ['Stops', stops],
     ['Dropoff', text(m.dropoff)],
-    ['Requested time', scheduledDate && !Number.isNaN(scheduledDate.getTime())
-      ? formatIndianaTime(scheduledDate) : text(m.pickup) ? 'As soon as possible' : null],
+    ['Requested time', when(m.scheduledFor) ?? (text(m.pickup) ? 'As soon as possible' : null)],
+    ['Return trip', when(m.returnFor)],
     ['How often', text(m.pickup) ? words(text(m.frequency)) : null],
     ['Estimated service miles', typeof m.estimatedMiles === 'number' ? m.estimatedMiles.toFixed(1) : null],
   ];
@@ -83,6 +85,8 @@ export async function deliverLeadNotifications(leadId: string, now = new Date())
       fields: [
         ['Type', kind], ['Name', lead.name], ['Email', lead.email], ['Phone', lead.phone],
         ['Service', words(lead.serviceType)], ...leadDetails(lead.metadata),
+        ['Access instructions', text(record(lead.metadata).pickupInstructions) || text(record(lead.metadata).dropoffInstructions)
+          ? 'Saved on your admin screen' : null],
         ['Message', lead.message], ['Submitted', formatIndianaTime(lead.createdAt)],
         ['Page', lead.sourcePage], ['Reference', lead.id],
       ],

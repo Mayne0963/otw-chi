@@ -55,6 +55,8 @@ type SummaryResponse = {
       kind: string;
       details: string[];
       ownerNotified: boolean;
+      instructions: string[];
+      sales: { stage: string; followUpAt: string | null; salesNote: string };
     }>;
     events: Array<{
       id: string;
@@ -411,6 +413,7 @@ export default function AdminOtwAnalyticsPage() {
                       <th className="py-2 pr-4">Source</th>
                       <th className="py-2 pr-4">Details</th>
                       <th className="py-2 pr-4">Email alert</th>
+                      <th className="py-2 pr-4">Follow-up</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/10">
@@ -426,9 +429,15 @@ export default function AdminOtwAnalyticsPage() {
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.phone ?? '-'}</td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.sourcePage ?? '-'}</td>
                         <td className="py-2 pr-4 min-w-[260px] whitespace-pre-wrap">
-                          {[...lead.details, ...(lead.message ? [`Message: ${lead.message}`] : [])].join('\n') || '-'}
+                          {[...lead.details, ...lead.instructions, ...(lead.message ? [`Message: ${lead.message}`] : [])].join('\n') || '-'}
                         </td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.ownerNotified ? 'Sent' : 'Not sent'}</td>
+                        <td className="py-2 pr-4 min-w-[220px]">
+                          <details>
+                            <summary className="cursor-pointer">{lead.sales.stage}</summary>
+                            <SalesEditor lead={{ id: lead.id, ...lead.sales }} />
+                          </details>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

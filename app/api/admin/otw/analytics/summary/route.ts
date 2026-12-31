@@ -213,6 +213,18 @@ export async function GET() {
         ...lead,
         kind: describeLead({ ...lead, qualificationSource, metadata }),
         details: leadDetails(metadata).flatMap(([label, value]) => value ? [`${label}: ${value}`] : []),
+        sales: (() => {
+          const sales = record(record(metadata).salesWorkflow);
+          return {
+            stage: typeof sales.stage === 'string' ? sales.stage : 'NEW',
+            followUpAt: typeof sales.followUpAt === 'string' ? sales.followUpAt : null,
+            salesNote: typeof sales.salesNote === 'string' ? sales.salesNote : '',
+          };
+        })(),
+        instructions: ['pickupInstructions', 'dropoffInstructions'].flatMap((key) => {
+          const value = record(metadata)[key];
+          return typeof value === 'string' && value ? [`${key === 'pickupInstructions' ? 'Pickup' : 'Dropoff'} instructions: ${value}`] : [];
+        }),
         ownerNotified: record(record(metadata).notification).owner === 'SENT',
       })),
       events: recentEvents,

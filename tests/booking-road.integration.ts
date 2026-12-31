@@ -413,6 +413,29 @@ it.each([
   expect(mocks.notify).not.toHaveBeenCalled();
 });
 
+it('records an overnight ride with its return trip and tells the owner every detail', async () => {
+  vi.stubEnv('CONTACT_NOTIFICATION_EMAIL', 'owner@example.invalid');
+  const body = { ...request, serviceType: 'RIDE', isScheduled: true,
+    scheduledFor: '2027-03-13T23:15:00.000Z', returnFor: '2027-03-14T11:30:00.000Z' };
+  expect((await order(post({ ...body, returnFor: body.scheduledFor }))).status).toBe(400);
+  const response = await order(post(body));
+  expect(response.status).toBe(201);
+  const { id, leadOnly } = await response.json();
+  expect(leadOnly).toBe(true);
+  const owner = mocks.email.mock.calls.map(([message]) => message).find(message => message.idempotencyKey === `lead-owner-${id}`);
+  expect(owner).toMatchObject({ toEmail: 'owner@example.invalid', subject: 'New OTW service request' });
+  // Shift starts Saturday evening; the return is Sunday morning after the clocks change.
+  expect(owner.text).toContain('Saturday, March 13, 2027 at 6:15 PM');
+  expect(owner.text).toContain('Sunday, March 14, 2027 at 7:30 AM');
+  expect(owner.text).toContain(request.pickup);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+
+it('refuses to drop a requested return trip from an operational booking', async () => {
+  expect((await order(post({ ...request, returnFor: new Date(Date.now() + 86_400_000).toISOString() }))).status).toBe(400);
+  expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
+});
+
 it('blocks the legacy draft endpoint when operations are off', async () => {
   vi.stubEnv('OTW_DELIVERY_OPERATIONS_ACTIVE', 'false');
   expect((await draft(post(request))).status).toBe(503);

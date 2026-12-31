@@ -86,6 +86,7 @@ const requestSchema = z.object({
   otwTrueBenefitType: z.enum(['FOOD_JOB_SITE', 'COMMUTE_RIDE', 'ROADSIDE_ASSIST']).optional(),
   isScheduled: z.boolean().optional(),
   scheduledFor: z.string().datetime().optional(),
+  returnFor: z.string().datetime().optional(),
   scheduleWindowMinutes: z.number().int().min(5).max(180).optional(),
 });
 
@@ -140,6 +141,9 @@ export async function POST(req: Request) {
       if (data.isScheduled && (!data.scheduledFor || Date.parse(data.scheduledFor) <= Date.now())) {
         return NextResponse.json({ error: 'Choose a future service date and time.' }, { status: 400 });
       }
+      if (data.returnFor && Date.parse(data.returnFor) <= (data.scheduledFor ? Date.parse(data.scheduledFor) : Date.now())) {
+        return NextResponse.json({ error: 'The return trip must be after the first trip.' }, { status: 400 });
+      }
       if ((data.intermediateStops?.length ?? 0) > 20 || data.pickup.length > 500 || data.dropoff.length > 500) {
         return NextResponse.json({ error: 'Request details exceed allowed limits.' }, { status: 400 });
       }
@@ -160,7 +164,7 @@ export async function POST(req: Request) {
       const qualification = opportunity ? qualifyRevenueLead({ customerType: data.customerType ?? 'PERSONAL', frequency: data.frequency ?? 'ONCE', opportunity }) : null;
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
-      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
+      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? '',...(data.returnFor ? [data.returnFor] : [])])).digest('hex');
       const lead = await prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))::text`;
         const existing = await tx.otwLead.findFirst({
@@ -198,6 +202,7 @@ export async function POST(req: Request) {
             }) : null,
             estimateVerified: opportunity?.verified ?? false,
             scheduledFor: data.scheduledFor ?? null,
+            returnFor: data.returnFor ?? null,
             customerType: data.customerType ?? 'PERSONAL',
             frequency: data.frequency ?? 'ONCE',
             businessName: data.businessName ?? null,
@@ -216,6 +221,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ id: lead.id, leadOnly: true, proposalAvailable: readPreliminaryProposal(lead.metadata) !== null, estimatedPriceCents: savedEstimate.success ? savedEstimate.data.profitEstimate?.priceCents ?? null : null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
+    // An operational booking covers one trip. Never drop a requested return silently.
+    if (data.returnFor) return NextResponse.json({ error: 'Book the return trip as a separate request.' }, { status: 400 });
     if(!key.success) return NextResponse.json({error:'A booking ID is required. Refresh the form.'},{status:400});
     const attempt=bookingAttempt('order',key.data,data);
     const otwTrueEntitlement = await syncOtwTrueEmployeeAccessForUser(prisma, {

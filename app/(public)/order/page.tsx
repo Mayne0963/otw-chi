@@ -206,6 +206,8 @@ type OrderDraft = {
   dropoffInstructions: string;
   scheduledDate: string;
   scheduledTime: string;
+  returnDate: string;
+  returnTime: string;
 };
 
 function clearOrderDraft() {
@@ -255,6 +257,8 @@ export default function OrderPage() {
   const [deliveryTiming, setDeliveryTiming] = useState<'ASAP' | 'SCHEDULED'>('ASAP');
   const [scheduledDate, setScheduledDate] = useState('');
   const [scheduledTime, setScheduledTime] = useState('');
+  const [returnDate, setReturnDate] = useState('');
+  const [returnTime, setReturnTime] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittedRef = useRef(false);
@@ -281,6 +285,8 @@ export default function OrderPage() {
         if (draft.deliveryTiming) setDeliveryTiming(draft.deliveryTiming);
         if (draft.scheduledDate) setScheduledDate(draft.scheduledDate);
         if (draft.scheduledTime) setScheduledTime(draft.scheduledTime);
+        if (draft.returnDate) setReturnDate(draft.returnDate);
+        if (draft.returnTime) setReturnTime(draft.returnTime);
       }
     } catch {
       // Ignore unavailable storage or an unreadable draft.
@@ -306,12 +312,14 @@ export default function OrderPage() {
         deliveryTiming,
         scheduledDate,
         scheduledTime,
+        returnDate,
+        returnTime,
       };
       window.sessionStorage.setItem(ORDER_DRAFT_KEY, JSON.stringify(draft));
     } catch {
       // Storage may be unavailable; the form still works.
     }
-  }, [draftReady, pickupAddress, dropoffAddress, serviceType, notes, customerType, frequency, businessName, orderReference, pickupInstructions, dropoffInstructions, deliveryTiming, scheduledDate, scheduledTime]);
+  }, [draftReady, pickupAddress, dropoffAddress, serviceType, notes, customerType, frequency, businessName, orderReference, pickupInstructions, dropoffInstructions, deliveryTiming, scheduledDate, scheduledTime, returnDate, returnTime]);
 
   useEffect(() => {
     void trackOtwEvent('REQUEST_STARTED', {
@@ -798,6 +806,20 @@ export default function OrderPage() {
       }
     }
 
+    let returnForIso: string | null = null;
+    if (serviceType === 'RIDE' && (returnDate || returnTime)) {
+      returnForIso = buildScheduledForIso(returnDate, returnTime);
+      const outbound = scheduledForIso ? new Date(scheduledForIso).getTime() : Date.now();
+      if (!returnForIso || new Date(returnForIso).getTime() <= outbound) {
+        toast({
+          title: 'Check your return trip',
+          description: 'Choose a return date and time after your first trip, or clear both.',
+          variant: 'destructive',
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -846,6 +868,7 @@ export default function OrderPage() {
           otwTrueBenefitType: otwTrueBenefitType || undefined,
           isScheduled,
           scheduledFor: scheduledForIso ?? undefined,
+          returnFor: returnForIso ?? undefined,
           scheduleWindowMinutes: DEFAULT_SCHEDULE_WINDOW_MINUTES,
         }),
       });
@@ -1313,7 +1336,9 @@ export default function OrderPage() {
                   <option value="CONCIERGE">Concierge</option>
                   {otwTrueBenefitType === 'COMMUTE_RIDE' ? (
                     <option value="RIDE">Commute Ride (OTW True)</option>
-                  ) : null}
+                  ) : (
+                    <option value="RIDE">Scheduled Ride (request only)</option>
+                  )}
                 </Select>
               </div>
             </div>
@@ -1399,6 +1424,36 @@ export default function OrderPage() {
               ) : (
                 <p className="text-xs text-white/60">Your preferred timing is subject to confirmation.</p>
               )}
+              {serviceType === 'RIDE' ? (
+                <div className="space-y-3 border-t border-white/10 pt-3">
+                  <p className="text-xs text-white/60">
+                    Ride requests are for planning. OTW will contact you about availability. Nothing is booked or charged until OTW confirms.
+                  </p>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="text-xs text-white/60" htmlFor="booking-return-date">Return trip date (optional)</label>
+                      <Input
+                        id="booking-return-date"
+                        type="date"
+                        value={returnDate}
+                        min={(deliveryTiming === 'SCHEDULED' && scheduledDate) || toLocalDateValue(new Date())}
+                        onChange={(event) => setReturnDate(event.target.value)}
+                        className="bg-black/30 text-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs text-white/60" htmlFor="booking-return-time">Return trip time</label>
+                      <Input
+                        id="booking-return-time"
+                        type="time"
+                        value={returnTime}
+                        onChange={(event) => setReturnTime(event.target.value)}
+                        className="bg-black/30 text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3">
