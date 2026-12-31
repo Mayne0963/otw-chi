@@ -100,7 +100,6 @@ export async function GET() {
         phone: true,
         sourcePage: true,
         message: true,
-        qualificationSource: true,
         metadata: true,
       },
     }),
@@ -209,9 +208,9 @@ export async function GET() {
       },
     },
     recent: {
-      leads: recentLeads.map(({ metadata, qualificationSource, ...lead }) => ({
+      leads: recentLeads.map(({ metadata, ...lead }) => ({
         ...lead,
-        kind: describeLead({ ...lead, qualificationSource, metadata }),
+        kind: describeLead({ interestType: lead.interestType, metadata }),
         details: leadDetails(metadata).flatMap(([label, value]) => value ? [`${label}: ${value}`] : []),
         sales: (() => {
           const sales = record(record(metadata).salesWorkflow);

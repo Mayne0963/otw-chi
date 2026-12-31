@@ -12,9 +12,12 @@ const record = (value: unknown): Record<string, unknown> =>
 const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
 const words = (value: string | null) => value ? value.toLowerCase().replace(/_/g, ' ') : null;
 
-export function describeLead(lead: Pick<OtwLead, 'interestType' | 'sourcePage' | 'qualificationSource' | 'metadata'>) {
+// Written only by the signed-in order route; public forms cannot set it.
+const isBookingRequest = (metadata: Record<string, unknown>) => Boolean(text(metadata.bookingFingerprint));
+
+export function describeLead(lead: Pick<OtwLead, 'interestType' | 'metadata'>) {
   const metadata = record(lead.metadata);
-  if (lead.qualificationSource === 'AUTHENTICATED_BOOKING_V1') {
+  if (isBookingRequest(metadata)) {
     return lead.interestType === 'BUSINESS_ACCOUNT' ? 'Business service request' : 'Service request';
   }
   if (text(metadata.invoiceRequestId)) return 'Business membership request';
@@ -53,7 +56,7 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
 
 function customerReceipt(lead: OtwLead, kind: string) {
   // Never echo visitor text here: the address is unverified and must not become a relay.
-  const booking = lead.qualificationSource === 'AUTHENTICATED_BOOKING_V1';
+  const booking = isBookingRequest(record(lead.metadata));
   return {
     subject: `OTW received your ${kind.toLowerCase()}`,
     ...renderEmail([
