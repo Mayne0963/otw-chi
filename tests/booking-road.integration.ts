@@ -60,6 +60,7 @@ vi.mock('@/lib/otw-slack', () => ({ canSendSlackOtwRequestAlerts: () => false })
 vi.mock('@/lib/email/transactional', async (original) => ({
   ...await original<typeof import('@/lib/email/transactional')>(),
   canSendTransactionalEmails: () => true,
+  canEmailCustomers: () => true,
   sendTransactionalEmail: mocks.email,
 }));
 
@@ -255,7 +256,11 @@ it.each([
   });
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
   expect(mocks.fetch).not.toHaveBeenCalled();
-  expect(mocks.email).not.toHaveBeenCalled();
+  // An inactive program may acknowledge the request, never imply a confirmed booking.
+  for (const [message] of mocks.email.mock.calls) {
+    expect(message.idempotencyKey).toBe(`lead-receipt-${lead.id}`);
+    expect(message.text).toContain('not a confirmed booking');
+  }
   expect(mocks.notify).not.toHaveBeenCalled();
 });
 

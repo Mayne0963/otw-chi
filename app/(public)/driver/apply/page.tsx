@@ -259,7 +259,7 @@ export default function DriverApplyPage() {
           <ul className="mt-3 space-y-1.5 text-sm text-white/80">
             <li>Accept the requests that work for you</li>
             <li>Real-time in-app navigation and dispatch</li>
-            <li>Professional, insured local deliveries</li>
+            <li>Professional local deliveries</li>
             <li>Support from the OTW team</li>
           </ul>
         </div>

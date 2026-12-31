@@ -1,3 +1,5 @@
+import { afterResponse } from '@/lib/after-response';
+import { notifyOwner } from '@/lib/owner-notification';
 import { NextResponse } from 'next/server';
 import { extractNeonAuthEmail, extractNeonAuthUserId, getNeonSession } from '@/lib/auth/server';
 import { getPrisma } from '@/lib/db';
@@ -146,6 +148,14 @@ export async function POST(req: Request) {
         updatedAt: true,
       },
     });
+
+    await afterResponse(() => notifyOwner({
+      key: `driver-application-${created.id}`, subject: 'New OTW driver application', replyTo: created.email,
+      fields: [
+        ['Name', created.fullName], ['Email', created.email], ['Phone', created.phone], ['City', created.city],
+        ['Vehicle', created.vehicleType], ['Availability', created.availability], ['Reference', created.id],
+      ],
+    }));
 
     return NextResponse.json({
       success: true,

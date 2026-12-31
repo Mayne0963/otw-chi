@@ -14,7 +14,8 @@ import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { after } from 'next/server';
+import { afterResponse } from '@/lib/after-response';
+import { deliverLeadNotifications } from '@/lib/lead-notification';
 import { notifyContactMessage } from '@/lib/contact-notification';
 import { z } from 'zod';
 import OtwSessionIdField from '@/components/analytics/OtwSessionIdField';
@@ -98,8 +99,6 @@ export async function submitContactMessage(formData: FormData) {
     select: { id: true },
   });
 
-  after(() => notifyContactMessage({ id: saved.id, ...parsed.data }));
-
   if (sessionId.length >= 8) {
     const customerProfile = dbUserId
       ? await prisma.customerProfile
@@ -123,7 +122,7 @@ export async function submitContactMessage(formData: FormData) {
       .catch(() => null);
   }
 
-  await prisma.otwLead
+  const lead = await prisma.otwLead
     .create({
       data: {
         name: currentUser?.name?.trim() || undefined,
@@ -135,6 +134,10 @@ export async function submitContactMessage(formData: FormData) {
       select: { id: true },
     })
     .catch(() => null);
+
+  await afterResponse(() => lead
+    ? deliverLeadNotifications(lead.id)
+    : notifyContactMessage({ id: saved.id, ...parsed.data }));
 
   revalidatePath('/contact');
   redirect('/contact?sent=1');

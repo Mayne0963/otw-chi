@@ -1,3 +1,5 @@
+import { afterResponse } from '@/lib/after-response';
+import { deliverLeadNotifications } from '@/lib/lead-notification';
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { deliveryOperationsActive, deliveryProgramActive, restrictedDeliveryProgram } from '@/lib/delivery-activation';
@@ -186,6 +188,7 @@ export async function POST(req: Request) {
         select: { id: true },
       });
       });
+      await afterResponse(() => deliverLeadNotifications(lead.id));
       return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity?.priceCents ?? null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 

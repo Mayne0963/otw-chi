@@ -90,10 +90,10 @@ const faqs: Faq[] = [
       'Order through Broski’s Kitchen directly. OTW runs the last-mile delivery behind the scenes.',
   },
   {
-    q: 'Are deliveries insured and tracked?',
-    a: 'Yes. Deliveries are insured and include real-time tracking, and drivers get the details they need for a clean pickup, handoff, and confirmation.',
+    q: 'Can I track my delivery?',
+    a: 'OTW confirms availability and next steps with you first. Once a delivery is confirmed and assigned, you can follow its status in your OTW account.',
     plain:
-      'Yes. Deliveries are insured and include real-time tracking, and drivers get the details they need for a clean pickup, handoff, and confirmation.',
+      'OTW confirms availability and next steps with you first. Once a delivery is confirmed and assigned, you can follow its status in your OTW account.',
   },
   {
     q: 'How do I become a driver?',
