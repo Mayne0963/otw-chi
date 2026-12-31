@@ -27,9 +27,9 @@ export default async function ContactPage({ searchParams }: Props) {
     <OtwPageShell>
       <OtwSectionHeader title="Contact OTW" subtitle="Reach the team for support or ops." />
       {sent ? (
-        <Card role="status" className="mt-3 border-emerald-400/25 bg-emerald-500/10 p-4 text-sm text-emerald-50">
+        <Card role="status" className="mt-3 border-emerald-400/25 bg-emerald-500/10 p-4 text-sm text-emerald-800 dark:text-emerald-50">
           <div className="font-semibold">Message received</div>
-          <div className="mt-1 text-emerald-50/80">
+          <div className="mt-1 text-emerald-800 dark:text-emerald-50/80">
             Thanks for reaching out. OTW will respond as soon as possible.
           </div>
         </Card>

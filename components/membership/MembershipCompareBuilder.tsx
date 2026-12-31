@@ -96,7 +96,7 @@ export default function MembershipCompareBuilder({ plans }: MembershipCompareBui
           <button
             type="button"
             onClick={clearAll}
-            className="inline-flex h-9 items-center rounded-md border border-red-300/30 bg-red-500/10 px-3 text-xs font-semibold text-red-200 hover:bg-red-500/20"
+            className="inline-flex h-9 items-center rounded-md border border-red-300/30 bg-red-500/10 px-3 text-xs font-semibold text-red-800 dark:text-red-200 hover:bg-red-500/20"
           >
             Clear All
           </button>

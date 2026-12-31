@@ -10,7 +10,7 @@ const marketingRoutes = [
   "/how-it-works",
   "/faq",
   "/pricing",
-  "/request",
+  "/faq",
   "/services",
   "/privacy",
   "/terms",

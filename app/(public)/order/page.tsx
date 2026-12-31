@@ -190,6 +190,32 @@ function isSameJobSiteBusiness(
   );
 }
 
+const ORDER_DRAFT_KEY = 'otw-order-draft-v1';
+
+type OrderDraft = {
+  pickupAddress: GeocodedAddress | null;
+  dropoffAddress: GeocodedAddress | null;
+  serviceType: ServiceType;
+  customerType: 'PERSONAL' | 'BUSINESS';
+  deliveryTiming: 'ASAP' | 'SCHEDULED';
+  notes: string;
+  frequency: string;
+  businessName: string;
+  orderReference: string;
+  pickupInstructions: string;
+  dropoffInstructions: string;
+  scheduledDate: string;
+  scheduledTime: string;
+};
+
+function clearOrderDraft() {
+  try {
+    window.sessionStorage.removeItem(ORDER_DRAFT_KEY);
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
 export default function OrderPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -234,6 +260,58 @@ export default function OrderPage() {
   const submittedRef = useRef(false);
   const bookingId = useRef<string | null>(null);
   const uploadsPaused = pickupPassEnabled && base64Mode && !uploadsAllowed;
+  const [draftReady, setDraftReady] = useState(false);
+
+  // Keep the form across sign-in. Tab-only storage; pickup codes and files are never saved.
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(ORDER_DRAFT_KEY);
+      const draft = raw ? (JSON.parse(raw) as Partial<OrderDraft> | null) : null;
+      if (draft) {
+        if (draft.pickupAddress) setPickupAddress(draft.pickupAddress);
+        if (draft.dropoffAddress) setDropoffAddress(draft.dropoffAddress);
+        if (draft.serviceType) setServiceType(draft.serviceType);
+        if (draft.notes) setNotes(draft.notes);
+        if (draft.customerType) setCustomerType(draft.customerType);
+        if (draft.frequency) setFrequency(draft.frequency);
+        if (draft.businessName) setBusinessName(draft.businessName);
+        if (draft.orderReference) setOrderReference(draft.orderReference);
+        if (draft.pickupInstructions) setPickupInstructions(draft.pickupInstructions);
+        if (draft.dropoffInstructions) setDropoffInstructions(draft.dropoffInstructions);
+        if (draft.deliveryTiming) setDeliveryTiming(draft.deliveryTiming);
+        if (draft.scheduledDate) setScheduledDate(draft.scheduledDate);
+        if (draft.scheduledTime) setScheduledTime(draft.scheduledTime);
+      }
+    } catch {
+      // Ignore unavailable storage or an unreadable draft.
+    }
+    setDraftReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    if (submittedRef.current) return;
+    try {
+      const draft: OrderDraft = {
+        pickupAddress,
+        dropoffAddress,
+        serviceType,
+        notes,
+        customerType,
+        frequency,
+        businessName,
+        orderReference,
+        pickupInstructions,
+        dropoffInstructions,
+        deliveryTiming,
+        scheduledDate,
+        scheduledTime,
+      };
+      window.sessionStorage.setItem(ORDER_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Storage may be unavailable; the form still works.
+    }
+  }, [draftReady, pickupAddress, dropoffAddress, serviceType, notes, customerType, frequency, businessName, orderReference, pickupInstructions, dropoffInstructions, deliveryTiming, scheduledDate, scheduledTime]);
 
   useEffect(() => {
     void trackOtwEvent('REQUEST_STARTED', {
@@ -639,7 +717,7 @@ export default function OrderPage() {
         page: '/order',
         metadata: { reason: 'request_submit' },
       });
-      router.push('/sign-in');
+      router.push('/sign-in?redirect_url=/order');
       return;
     }
 
@@ -796,6 +874,7 @@ export default function OrderPage() {
 
       if (createPayload.leadOnly) {
         submittedRef.current = true;
+        clearOrderDraft();
         toast({ title: 'Booking request received', description: 'OTW will contact you to confirm availability and pricing. No payment has been taken.' });
         router.push(createPayload.proposalAvailable ? '/dashboard/proposals' : '/');
         return;
@@ -817,6 +896,7 @@ export default function OrderPage() {
         },
       });
       submittedRef.current = true;
+      clearOrderDraft();
 
       if (pickupPassEnabled && pickupPassFile) {
         if (uploadsPaused) {
@@ -943,9 +1023,9 @@ export default function OrderPage() {
               </Select>
             </div>
             {!isSignedIn && !isLoading ? (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-200">
                 <div className="font-semibold">Sign in required</div>
-                <div className="mt-1 text-red-100/70">
+                <div className="mt-1 text-red-800 dark:text-red-100/70">
                   You can fill out the request now, but you must sign in before submitting.
                 </div>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -973,6 +1053,8 @@ export default function OrderPage() {
               <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Pickup Address</label>
               <AddressSearch
                 ariaLabel="Pickup address"
+                key={`pickup-${draftReady}`}
+                value={pickupAddress?.formattedAddress}
                 enableCurrentLocation
                 onSelect={handlePickupSelected}
                 className="w-full"
@@ -988,11 +1070,11 @@ export default function OrderPage() {
             {isFoodJobSiteBenefit ? (
               <div className="space-y-4 rounded-lg border border-emerald-400/25 bg-emerald-500/10 p-4">
                 <div className="space-y-2">
-                  <label htmlFor="booking-job-site-business" className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
+                  <label htmlFor="booking-job-site-business" className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-100">
                     Job-Site Business
                   </label>
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-100/70" />
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-800 dark:text-emerald-100/70" />
                     <Input
                       id="booking-job-site-business"
                       value={jobSiteBusinessQuery}
@@ -1001,12 +1083,12 @@ export default function OrderPage() {
                       className="border-emerald-300/20 bg-black/20 pl-10 pr-10 text-white placeholder:text-white/40"
                     />
                     {isResolvingJobSiteBusiness ? (
-                      <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-emerald-100/70" />
+                      <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-emerald-800 dark:text-emerald-100/70" />
                     ) : null}
                   </div>
 
                   {missingJobSiteBusinessProfile ? (
-                    <div className="rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-200">
+                    <div className="rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-800 dark:text-red-200">
                       Your linked OTW True business has not saved a job-site address yet. Ask the business owner to
                       update Membership Manage before using this benefit.
                     </div>
@@ -1028,7 +1110,7 @@ export default function OrderPage() {
                             }`}
                           >
                             <div className="flex items-start gap-3">
-                              <Building2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-200" />
+                              <Building2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-800 dark:text-emerald-200" />
                               <div className="min-w-0">
                                 <div className="text-sm font-medium text-white">
                                   {business.businessLegalName}
@@ -1050,7 +1132,7 @@ export default function OrderPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
+                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-100">
                     Dropoff Address
                   </label>
                   {dropoffLines ? (
@@ -1067,7 +1149,7 @@ export default function OrderPage() {
                           {pickupToDropoffMiles.toFixed(1)} miles from pickup
                         </div>
                       ) : null}
-                      <div className="mt-2 text-[11px] uppercase tracking-[0.18em] text-emerald-200/80">
+                      <div className="mt-2 text-[11px] uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-200/80">
                         Locked to the business profile location on file
                       </div>
                     </div>
@@ -1083,6 +1165,8 @@ export default function OrderPage() {
                 <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Dropoff Address</label>
                 <AddressSearch
                   ariaLabel="Dropoff address"
+                  key={`dropoff-${draftReady}`}
+                  value={dropoffAddress?.formattedAddress}
                   enableCurrentLocation
                   onSelect={handleDropoffSelected}
                   className="w-full"
@@ -1236,7 +1320,7 @@ export default function OrderPage() {
 
             {otwTrueEntitlement ? (
               <div className="space-y-2 rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-3">
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200" htmlFor="booking-otw-true-employee-benefit">
+                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-200" htmlFor="booking-otw-true-employee-benefit">
                   OTW True Employee Benefit
                 </label>
                 <Select
@@ -1260,7 +1344,7 @@ export default function OrderPage() {
                     Roadside assist ({otwTrueEntitlement.remaining.roadsideAssists} remaining this year)
                   </option>
                 </Select>
-                <p className="text-xs text-emerald-100/80">
+                <p className="text-xs text-emerald-800 dark:text-emerald-100/80">
                   Linked to {otwTrueEntitlement.ownerName || otwTrueEntitlement.ownerEmail}. OTW True benefits make
                   the selected request complimentary.
                 </p>
@@ -1456,7 +1540,7 @@ export default function OrderPage() {
                     <p className="text-xs text-white/60">Checking upload status...</p>
                   ) : null}
                   {uploadsPaused ? (
-                    <p className="text-xs text-yellow-300">
+                    <p className="text-xs text-yellow-800 dark:text-yellow-300">
                       Uploads are temporarily paused. Please paste your pickup code or confirmation number.
                     </p>
                   ) : null}

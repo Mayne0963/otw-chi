@@ -150,7 +150,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: Pro
           </Link>
         </div>
         {!checkoutAvailable && (
-          <p className="text-xs text-amber-200">
+          <p className="text-xs text-amber-800 dark:text-amber-200">
             Online membership checkout is temporarily unavailable. You can still compare plans.
           </p>
         )}

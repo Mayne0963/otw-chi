@@ -7,6 +7,8 @@ import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
+import { notifyContactMessage } from '@/lib/contact-notification';
 import { z } from 'zod';
 
 export type ContactState = {
@@ -60,6 +62,8 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
   } catch {
     return { values: payload, error: 'Your message could not be saved. Please try again.' };
   }
+
+  after(() => notifyContactMessage({ id, ...parsed.data }));
 
   if (sessionId.length >= 8) {
     const customerProfile = dbUserId

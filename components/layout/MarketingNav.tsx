@@ -127,6 +127,11 @@ export function MarketingNav() {
                       </Link>
                     </SheetClose>
                     <SheetClose asChild>
+                      <Link href="/faq" className="text-lg font-medium hover:text-secondary transition-colors duration-300">
+                        FAQ
+                      </Link>
+                    </SheetClose>
+                    <SheetClose asChild>
                       <Link href="/driver/apply" className="text-lg font-medium hover:text-secondary transition-colors duration-300">
                         Drive
                       </Link>
