@@ -344,3 +344,13 @@ Apply migration 20261218000900_fleet_vehicles before opening the fleet page. Set
 Clean pinned installation succeeded. All 52 migrations replayed on fresh disposable PostgreSQL with no Prisma schema drift. All 137 integrations and 197 unit tests passed. TypeScript and scoped lint passed with five existing warnings in the driver listing. Hosted verification remains pending in the requested Neon project.
 
 The development worktree acquired separate, uncommitted dependency updates while fleet verification was running. The local results describe that worktree and its disposable database. The dependency manifest and lockfile changes are excluded from this fleet commit. GitHub CI independently installs the committed dependency graph.
+
+## Production testing release
+
+Production release PR #2 was merged by fast-forwarding main to the exact tested candidate 040f588. The release preserved the main marketing commit and passed the frozen install, 197 unit tests, 137 integrations, TypeScript and the production build before release. Full and runtime audits found zero high or critical findings. The upgrade from the 41-migration baseline was rehearsed on disposable PostgreSQL.
+
+Vercel's current Production application credential matched the designated OTW Neon production endpoint and neondb. The Vercel unpooled variable did not match the designated direct endpoint, so the migration used the branch-scoped direct Neon connection. After explicit owner authorization, all 11 pending migrations applied. Prisma and Neon confirmed 52 applied, no unresolved migrations, and no schema drift. The Vercel credential passed the repository table access verifier.
+
+Vercel deployed 040f588 as dpl_5JZZhXPcC7f35MZ2ZJygXi8w8eac and assigned both production domains. Main CI and dependency security passed. Public live checks verified home, pricing, sign-in rendering, nine published membership records, anonymous auth status and Fleet sign-in enforcement. The production membership sales flag remains unset. No live payment or authenticated customer journey was exercised.
+
+The post-release check found guest redirects on the FAQ and membership comparison. The review branch allows those two exact routes and preserves cookies without carrying redirect headers through the public fallback. Loopback checks rendered both pages and retained Fleet authentication. The follow-up remains on its own review branch pending production approval.
