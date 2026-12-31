@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { city: rawCity } = await params;
   const city = formatCity(rawCity);
   return {
-    title: `Delivery & Dispatch in ${city} | OTW`,
+    title: `Delivery & Dispatch in ${city}`,
     description: `Food pickup, catering, store runs, fragile delivery, and local business handoffs in ${city}. Active coverage across the North, South, East, and West OTW zones.`,
     alternates: {
       canonical: `https://ontheeway.com/cities/${rawCity}`,

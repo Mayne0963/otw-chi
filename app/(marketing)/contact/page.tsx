@@ -14,23 +14,25 @@ import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
+import { notifyContactMessage } from '@/lib/contact-notification';
 import { z } from 'zod';
 import OtwSessionIdField from '@/components/analytics/OtwSessionIdField';
 
 export const dynamic = 'force-dynamic';
 
 type Props = {
-  searchParams?: Record<string, string | string[] | undefined>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function ContactPage({ searchParams }: Props) {
   const user = await getCurrentUser();
-  const sent = searchParams?.sent === '1';
+  const sent = (await searchParams)?.sent === '1';
   return (
     <OtwPageShell>
       <OtwSectionHeader title="Contact OTW" subtitle="Reach the team for support or ops." />
       {sent ? (
-        <Card className="mt-3 border-emerald-400/25 bg-emerald-500/10 p-4 text-sm text-emerald-50">
+        <Card role="status" className="mt-3 border-emerald-400/25 bg-emerald-500/10 p-4 text-sm text-emerald-50">
           <div className="font-semibold">Message received</div>
           <div className="mt-1 text-emerald-50/80">
             Thanks for reaching out. OTW will respond as soon as possible.
@@ -87,13 +89,16 @@ export async function submitContactMessage(formData: FormData) {
   const prisma = getPrisma();
   const dbUserId = currentUser?.id ?? null;
 
-  await prisma.contactMessage.create({
+  const saved = await prisma.contactMessage.create({
     data: {
       userId: dbUserId ?? undefined,
       email: parsed.data.email,
       message: parsed.data.message,
     },
+    select: { id: true },
   });
+
+  after(() => notifyContactMessage({ id: saved.id, ...parsed.data }));
 
   if (sessionId.length >= 8) {
     const customerProfile = dbUserId

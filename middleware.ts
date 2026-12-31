@@ -52,6 +52,8 @@ const isPublicRoute = (pathname: string) => {
     '/sign-in',
     '/sign-up',
     '/pricing',
+    '/pricing/compare',
+    '/faq',
     '/about',
     '/how-it-works',
     '/services',
@@ -476,19 +478,11 @@ export async function middleware(req: NextRequest) {
     ((response.status >= 300 && response.status < 400) || response.status === 401 || response.status === 403);
 
   if (shouldBypassPublicAuth) {
-    // Do not suppress redirects for auth API routes (like callbacks)
-    if (matchesPath(pathname, '/api/auth')) {
-      return finalizeResponse(response);
+    const publicResponse = NextResponse.next();
+    for (const cookie of response.cookies.getAll()) {
+      publicResponse.cookies.set(cookie);
     }
-
-    const newResponse = NextResponse.next();
-    
-    // Preserve headers from the auth middleware response (e.g. Set-Cookie)
-    response.headers.forEach((value, key) => {
-      newResponse.headers.set(key, value);
-    });
-    
-    response = newResponse;
+    response = publicResponse;
   }
 
   return finalizeResponse(response);

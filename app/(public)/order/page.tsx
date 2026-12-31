@@ -190,6 +190,32 @@ function isSameJobSiteBusiness(
   );
 }
 
+const ORDER_DRAFT_KEY = 'otw-order-draft-v1';
+
+type OrderDraft = {
+  pickupAddress: GeocodedAddress | null;
+  dropoffAddress: GeocodedAddress | null;
+  serviceType: ServiceType;
+  customerType: 'PERSONAL' | 'BUSINESS';
+  deliveryTiming: 'ASAP' | 'SCHEDULED';
+  notes: string;
+  frequency: string;
+  businessName: string;
+  orderReference: string;
+  pickupInstructions: string;
+  dropoffInstructions: string;
+  scheduledDate: string;
+  scheduledTime: string;
+};
+
+function clearOrderDraft() {
+  try {
+    window.sessionStorage.removeItem(ORDER_DRAFT_KEY);
+  } catch {
+    // Storage may be unavailable.
+  }
+}
+
 export default function OrderPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -234,6 +260,58 @@ export default function OrderPage() {
   const submittedRef = useRef(false);
   const bookingId = useRef<string | null>(null);
   const uploadsPaused = pickupPassEnabled && base64Mode && !uploadsAllowed;
+  const [draftReady, setDraftReady] = useState(false);
+
+  // Keep the form across sign-in. Tab-only storage; pickup codes and files are never saved.
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(ORDER_DRAFT_KEY);
+      const draft = raw ? (JSON.parse(raw) as Partial<OrderDraft> | null) : null;
+      if (draft) {
+        if (draft.pickupAddress) setPickupAddress(draft.pickupAddress);
+        if (draft.dropoffAddress) setDropoffAddress(draft.dropoffAddress);
+        if (draft.serviceType) setServiceType(draft.serviceType);
+        if (draft.notes) setNotes(draft.notes);
+        if (draft.customerType) setCustomerType(draft.customerType);
+        if (draft.frequency) setFrequency(draft.frequency);
+        if (draft.businessName) setBusinessName(draft.businessName);
+        if (draft.orderReference) setOrderReference(draft.orderReference);
+        if (draft.pickupInstructions) setPickupInstructions(draft.pickupInstructions);
+        if (draft.dropoffInstructions) setDropoffInstructions(draft.dropoffInstructions);
+        if (draft.deliveryTiming) setDeliveryTiming(draft.deliveryTiming);
+        if (draft.scheduledDate) setScheduledDate(draft.scheduledDate);
+        if (draft.scheduledTime) setScheduledTime(draft.scheduledTime);
+      }
+    } catch {
+      // Ignore unavailable storage or an unreadable draft.
+    }
+    setDraftReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    if (submittedRef.current) return;
+    try {
+      const draft: OrderDraft = {
+        pickupAddress,
+        dropoffAddress,
+        serviceType,
+        notes,
+        customerType,
+        frequency,
+        businessName,
+        orderReference,
+        pickupInstructions,
+        dropoffInstructions,
+        deliveryTiming,
+        scheduledDate,
+        scheduledTime,
+      };
+      window.sessionStorage.setItem(ORDER_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Storage may be unavailable; the form still works.
+    }
+  }, [draftReady, pickupAddress, dropoffAddress, serviceType, notes, customerType, frequency, businessName, orderReference, pickupInstructions, dropoffInstructions, deliveryTiming, scheduledDate, scheduledTime]);
 
   useEffect(() => {
     void trackOtwEvent('REQUEST_STARTED', {
@@ -639,7 +717,7 @@ export default function OrderPage() {
         page: '/order',
         metadata: { reason: 'request_submit' },
       });
-      router.push('/sign-in');
+      router.push('/sign-in?redirect_url=/order');
       return;
     }
 
@@ -795,6 +873,7 @@ export default function OrderPage() {
 
       if (createPayload.leadOnly) {
         submittedRef.current = true;
+        clearOrderDraft();
         toast({ title: 'Booking request received', description: 'OTW will contact you to confirm availability and pricing. No payment has been taken.' });
         router.push('/');
         return;
@@ -816,6 +895,7 @@ export default function OrderPage() {
         },
       });
       submittedRef.current = true;
+      clearOrderDraft();
 
       if (pickupPassEnabled && pickupPassFile) {
         if (uploadsPaused) {
@@ -972,6 +1052,8 @@ export default function OrderPage() {
               <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Pickup Address</label>
               <AddressSearch
                 ariaLabel="Pickup address"
+                key={`pickup-${draftReady}`}
+                value={pickupAddress?.formattedAddress}
                 enableCurrentLocation
                 onSelect={handlePickupSelected}
                 className="w-full"
@@ -1081,6 +1163,8 @@ export default function OrderPage() {
                 <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Dropoff Address</label>
                 <AddressSearch
                   ariaLabel="Dropoff address"
+                  key={`dropoff-${draftReady}`}
+                  value={dropoffAddress?.formattedAddress}
                   enableCurrentLocation
                   onSelect={handleDropoffSelected}
                   className="w-full"
