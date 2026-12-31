@@ -486,7 +486,7 @@ export function AddressSearch({
             </div>
 
             {locationError && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-200">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
                 <div>{locationError}</div>
               </div>

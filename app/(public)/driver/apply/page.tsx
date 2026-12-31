@@ -213,11 +213,11 @@ export default function DriverApplyPage() {
 
   const statusTone =
     existingApplication?.status === 'APPROVED'
-      ? 'text-green-300 border-green-500/30 bg-green-500/10'
+      ? 'text-green-800 dark:text-green-300 border-green-500/30 bg-green-500/10'
       : existingApplication?.status === 'WAITLIST'
-        ? 'text-yellow-200 border-yellow-500/30 bg-yellow-500/10'
+        ? 'text-yellow-800 dark:text-yellow-200 border-yellow-500/30 bg-yellow-500/10'
         : existingApplication?.status === 'DENIED'
-          ? 'text-red-200 border-red-500/30 bg-red-500/10'
+          ? 'text-red-800 dark:text-red-200 border-red-500/30 bg-red-500/10'
           : 'text-white/80 border-white/20 bg-white/5';
 
   const statusCopy = existingApplication

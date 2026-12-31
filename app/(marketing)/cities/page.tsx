@@ -102,12 +102,12 @@ export default async function CitiesPage({
       <OtwSectionHeader title="OTW Cities" subtitle="Launch coverage and active zones." />
 
       {requested === '1' ? (
-        <div className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+        <div className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-200">
           Thanks. Your vote/request for {requestedCity || 'that city'} has been submitted.
         </div>
       ) : null}
       {requestError ? (
-        <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
+        <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-200">
           {requestError}
         </div>
       ) : null}
