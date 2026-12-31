@@ -4,7 +4,7 @@ Read this first on resume. EXECUTION.md holds older detailed evidence. Last upda
 
 ## Branches
 - Production deploys from `main`. Development is `otw/customer-acquisition-build-001`.
-- `main` (contact, FAQ, order draft and light-mode repairs, PRs 4 and 5) is merged into development.
+- `main` (PRs 4, 5 and 6, live at 7d379d8) is merged into development.
 - Development carries unreleased migrations, so it is not deployable as a hotfix.
 
 ## Completed and verified locally
@@ -32,4 +32,6 @@ Read this first on resume. EXECUTION.md holds older detailed evidence. Last upda
 - 19 moderate and 3 low dependency advisories remain, mostly build tools or indirect packages.
 
 ## Next
-Release the lead-notification hotfix to `main` when authorized, then verify one real partnership inquiry reaches the inbox.
+- PR 6 went live 2026-12-31. One production partnership test was accepted, reference 94a81038-2848-4476-bfae-7a3d01b27158. Owner inbox receipt still to be confirmed.
+- `CRON_SECRET` was missing in Vercel on 2026-12-31. Daily retries do not run until it is added and the site is redeployed.
+- Then: owner costs for a pricing decision, and Resend domain setup for customer email.
