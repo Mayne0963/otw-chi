@@ -23,7 +23,8 @@ Read this first on resume. EXECUTION.md holds older detailed evidence. Last upda
 - Prices, memberships, live payments and activation flags are unchanged.
 
 ## Open before paid operations
-- Tariff in `lib/pricing.ts` is below the planning cost model (`lib/otw-profit-engine.ts` defaults) at every distance checked. Needs verified owner costs and a pricing decision. The FOOD minimum is $6.49 while `/pricing` advertises from $9.99.
+- Customer tariff needs an owner pricing decision. The financial calibration is complete and held privately by the owner; keep costs and minimum prices out of this public repository.
+- Membership mileage allowances need an owner decision before sales are activated. `advanceDiscountMax: 0` is treated as no cap, not no discount, in `lib/service-miles.ts`.
 - `OTW_SCHEDULED_CONCURRENT_CAPACITY` must be set (1 for a single driver) or overlapping scheduled bookings are allowed. ASAP bookings are not counted.
 - Order pricing does not include waiting, shopping time or unpaid return miles.
 - No reschedule action for one-time bookings; customers cancel and rebook.
@@ -32,6 +33,7 @@ Read this first on resume. EXECUTION.md holds older detailed evidence. Last upda
 - 19 moderate and 3 low dependency advisories remain, mostly build tools or indirect packages.
 
 ## Next
-- PR 6 went live 2026-12-31. One production partnership test was accepted, reference 94a81038-2848-4476-bfae-7a3d01b27158. Owner inbox receipt still to be confirmed.
-- `CRON_SECRET` was missing in Vercel on 2026-12-31. Daily retries do not run until it is added and the site is redeployed.
-- Then: owner costs for a pricing decision, and Resend domain setup for customer email.
+- PR 6 is live. The owner confirmed on 2026-12-31 that the partnership test reached the inbox, and reported `CRON_SECRET` added and the site redeployed. The first daily run is not yet observed.
+- Audit rechecked on `main` 2026-12-31: 0 high, 0 critical.
+- Awaiting owner approval: customer tariff, then a validated `OTW_PRICE_TABLE_JSON` setting following the `OTW_PROFIT_CONFIG_JSON` pattern so prices change without code edits.
+- Then Resend domain setup for customer email.
