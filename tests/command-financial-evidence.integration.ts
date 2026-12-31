@@ -6,6 +6,7 @@ import { readCommandFinancialEvidence } from '@/lib/command-financial-evidence';
 import { db } from './postgres';
 
 const { requireRole } = vi.hoisted(() => ({ requireRole: vi.fn() }));
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth', () => ({ requireRole }));
 vi.mock('@/lib/db', async () => {
   const { db } = await import('./postgres');

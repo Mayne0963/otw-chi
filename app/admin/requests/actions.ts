@@ -1,5 +1,7 @@
 'use server';
 
+import { afterResponse } from '@/lib/after-response';
+import { sendBookingStatusEmail } from '@/lib/booking-status-email';
 import { assertScheduledBookingCapacity, ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
 import { adminLifecycleError, adminRequestStatusOptions, applyAdminRequestLifecycle, canChangeAdminRequestDriver, isAdminLifecycleStatus } from '@/lib/admin-request-lifecycle';
@@ -162,6 +164,7 @@ async function saveAdminRequest(formData: FormData, fromList: boolean) {
         ? error.message : 'Unable to save changes right now. Please try again.';
       redirect(errorPath(message));
     }
+    if (newAssignment && nextStatus === 'ASSIGNED') await afterResponse(() => sendBookingStatusEmail(id, 'CONFIRMED'));
   }
 
   revalidatePath('/admin/requests');

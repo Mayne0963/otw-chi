@@ -4,6 +4,7 @@ import { submitContactMessage } from '@/app/(marketing)/contact/actions';
 import { db } from './postgres';
 import { saveContactSubmission } from '@/lib/contact-submission';
 
+vi.mock('server-only', () => ({}));
 const { currentUser } = vi.hoisted(() => ({ currentUser: vi.fn(async (): Promise<{ id: string; name: string } | null> => null) }));
 vi.mock('@/lib/auth/roles', () => ({ getCurrentUser: currentUser }));
 vi.mock('@/lib/db', async () => {
@@ -146,4 +147,22 @@ it('returns quota feedback with retained values before any new lead or event', a
   expect(await db.contactMessage.count({ where: { id: secondId } })).toBe(0);
   expect(await db.otwLead.count({ where: { id: secondId } })).toBe(0);
   expect(await db.otwSiteEvent.count({ where: { id: secondId } })).toBe(0);
+});
+
+it('emails the owner for every saved contact message, even when its lead record fails', async () => {
+  vi.stubEnv('RESEND_API_KEY', 'isolated-test-only');
+  vi.stubEnv('CONTACT_NOTIFICATION_EMAIL', 'owner@example.invalid');
+  const send = vi.fn(async (..._args: [string, RequestInit]) => Response.json({ id: 'fixture' }));
+  vi.stubGlobal('fetch', send);
+  try {
+    for (const leadFails of [false, true]) {
+      const email = randomUUID() + '@example.invalid';
+      if (leadFails) vi.spyOn(db.otwLead, 'createMany').mockRejectedValueOnce(new Error('Lead storage unavailable'));
+      await expect(submitContactMessage({}, form(email, 'Synthetic owner alert'))).rejects.toThrow('/contact?sent=1');
+      const body = JSON.parse(String(send.mock.lastCall?.[1].body));
+      expect(body).toMatchObject({ to: ['owner@example.invalid'], reply_to: email });
+      expect(body.text).toContain('Synthetic owner alert');
+    }
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllGlobals(); }
 });

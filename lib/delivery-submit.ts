@@ -1,3 +1,5 @@
+import { afterResponse } from '@/lib/after-response';
+import { sendBookingStatusEmail } from '@/lib/booking-status-email';
 import { assertScheduledBookingCapacity } from './scheduled-booking-capacity';
 import { queueBookingAcknowledgement } from './booking-acknowledgement-outbox';
 import { closeRequestChat } from './request-chat';
@@ -787,7 +789,9 @@ export async function cancelDeliveryRequest(requestId: string, userId: string, c
 
   for (let attempt = 1; ; attempt++) {
     try {
-      return await cancel();
+      const result = await cancel();
+      if (!result.alreadyCanceled) await afterResponse(() => sendBookingStatusEmail(requestId, 'CANCELED'));
+      return result;
     } catch (error) {
       if (prismaTransactionErrorCode(error) !== 'P2034' || attempt === 5) throw error;
       // Only the SQL transaction is retried. Card release already finished.

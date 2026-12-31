@@ -1,6 +1,8 @@
 'use server';
 
 // PrismaClient is not imported here; getPrisma() from '@/lib/db' provides the client instance
+import { afterResponse } from '@/lib/after-response';
+import { sendBookingStatusEmail } from '@/lib/booking-status-email';
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive, deliveryOperationsActive } from '@/lib/delivery-activation';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
 import { reserveDriverPayout, settleDriverPayout } from '@/lib/driver-payout';
@@ -250,6 +252,7 @@ export async function acceptJob(requestId: string): Promise<AcceptJobResult> {
 
     if (!updated) return { ok: false, code: 'ALREADY_ASSIGNED', error: 'Job is no longer available' };
     updatedRequestId = updated.id;
+    await afterResponse(() => sendBookingStatusEmail(updated.id, 'CONFIRMED'));
   } catch (error) {
     if (error instanceof DriverAssignmentConflict) {
       return { ok: false, code: 'NOT_DISPATCHABLE', error: error.message };

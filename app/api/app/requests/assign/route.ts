@@ -1,5 +1,7 @@
 export const runtime = 'nodejs';
 
+import { afterResponse } from '@/lib/after-response';
+import { sendBookingStatusEmail } from '@/lib/booking-status-email';
 import { DELIVERY_DISPATCH_INACTIVE, deliveryDispatchActive } from '@/lib/delivery-activation';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
@@ -129,6 +131,7 @@ export async function POST(req: Request) {
       return assigned;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     if (!updated) return NextResponse.json({ success: false, error: 'Request is no longer available' }, { status: 409 });
+    await afterResponse(() => sendBookingStatusEmail(updated.id, 'CONFIRMED'));
     return NextResponse.json({ success: true, request: updated });
   } catch (e) {
     if (e instanceof DriverAssignmentConflict) {

@@ -5,6 +5,7 @@ import { GET } from '@/app/api/admin/otw/analytics/summary/route';
 import { db } from './postgres';
 
 const { requireRole } = vi.hoisted(() => ({ requireRole: vi.fn() }));
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth', () => ({ requireRole }));
 vi.mock('@/lib/db', () => ({ getPrisma: () => db }));
 vi.mock('@/lib/services/slack', () => ({ getSlackWebhookUrl: () => null }));

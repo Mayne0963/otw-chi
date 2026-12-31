@@ -52,6 +52,9 @@ type SummaryResponse = {
       phone: string | null;
       sourcePage: string | null;
       message: string | null;
+      kind: string;
+      details: string[];
+      ownerNotified: boolean;
     }>;
     events: Array<{
       id: string;
@@ -400,12 +403,14 @@ export default function AdminOtwAnalyticsPage() {
                   <thead>
                     <tr className="text-left uppercase tracking-wide text-white/50">
                       <th className="py-2 pr-4">Created</th>
-                      <th className="py-2 pr-4">Interest</th>
+                      <th className="py-2 pr-4">Type</th>
                       <th className="py-2 pr-4">Service</th>
                       <th className="py-2 pr-4">Name</th>
                       <th className="py-2 pr-4">Email</th>
                       <th className="py-2 pr-4">Phone</th>
                       <th className="py-2 pr-4">Source</th>
+                      <th className="py-2 pr-4">Details</th>
+                      <th className="py-2 pr-4">Email alert</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/10">
@@ -414,12 +419,16 @@ export default function AdminOtwAnalyticsPage() {
                         <td className="py-2 pr-4 whitespace-nowrap">
                           {new Date(lead.createdAt).toLocaleString()}
                         </td>
-                        <td className="py-2 pr-4 whitespace-nowrap">{lead.interestType}</td>
+                        <td className="py-2 pr-4 whitespace-nowrap">{lead.kind}</td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.serviceType ?? '-'}</td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.name ?? '-'}</td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.email ?? '-'}</td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.phone ?? '-'}</td>
                         <td className="py-2 pr-4 whitespace-nowrap">{lead.sourcePage ?? '-'}</td>
+                        <td className="py-2 pr-4 min-w-[260px] whitespace-pre-wrap">
+                          {[...lead.details, ...(lead.message ? [`Message: ${lead.message}`] : [])].join('\n') || '-'}
+                        </td>
+                        <td className="py-2 pr-4 whitespace-nowrap">{lead.ownerNotified ? 'Sent' : 'Not sent'}</td>
                       </tr>
                     ))}
                   </tbody>

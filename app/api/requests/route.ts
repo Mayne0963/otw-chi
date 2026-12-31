@@ -1,3 +1,5 @@
+import { afterResponse } from '@/lib/after-response';
+import { deliverLeadNotifications } from '@/lib/lead-notification';
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { deliveryBookingAvailableFor, deliveryProgramActive, restrictedDeliveryProgram } from '@/lib/delivery-activation';
@@ -207,6 +209,7 @@ export async function POST(req: Request) {
         select: { id: true, metadata: true },
       });
       });
+      await afterResponse(() => deliverLeadNotifications(lead.id));
       const savedEstimate = z.object({
         profitEstimate: z.object({ priceCents: z.number().int().nonnegative() }).nullable(),
       }).safeParse(lead.metadata);

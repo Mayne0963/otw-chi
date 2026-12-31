@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwButton from '@/components/ui/otw/OtwButton';
 import { Input } from '@/components/ui/input';
@@ -43,25 +43,35 @@ export default function OtwLeadCaptureCard({
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [website, setWebsite] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [reference, setReference] = useState<string | null>(null);
+  const submissionId = useRef<string | null>(null);
+  const fieldId = useId();
+  const askBusiness = interestType === 'BUSINESS_ACCOUNT';
 
-  const submit = async () => {
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
     if (loading) return;
     const trimmedEmail = email.trim();
     const trimmedPhone = phone.trim();
     const trimmedMessage = message.trim();
 
     if (!trimmedEmail && !trimmedPhone) {
-      toast({
-        title: 'Email or phone required',
-        description: 'Enter an email address or phone number so we can follow up.',
-        variant: 'destructive',
-      });
+      setError('Enter an email address or phone number so we can follow up.');
       return;
     }
 
     setLoading(true);
+    setError(null);
+    setReference(null);
     try {
+      submissionId.current ??= crypto.randomUUID();
       const payload = {
+        submissionId: submissionId.current,
+        website: website || undefined,
+        businessName: (askBusiness && businessName.trim()) || undefined,
         name: name.trim() || undefined,
         email: trimmedEmail || undefined,
         phone: trimmedPhone || undefined,
@@ -80,10 +90,14 @@ export default function OtwLeadCaptureCard({
         body: JSON.stringify(payload),
       });
 
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error || `Lead submission failed (${res.status})`);
+      const body = (await res.json().catch(() => null)) as { error?: string; id?: string } | null;
+      if (!res.ok || !body?.id) {
+        // The next attempt may be edited, so it must not reuse a rejected ID.
+        if (res.status === 409) submissionId.current = null;
+        throw new Error(body?.error || 'Your message could not be sent. Please try again.');
       }
+      submissionId.current = null;
+      setReference(body.id);
 
       toast({
         title: 'Thanks',
@@ -100,12 +114,9 @@ export default function OtwLeadCaptureCard({
       setEmail('');
       setPhone('');
       setMessage('');
-    } catch (error) {
-      toast({
-        title: 'Unable to submit',
-        description: error instanceof Error ? error.message : 'Please try again.',
-        variant: 'destructive',
-      });
+      setBusinessName('');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Your message could not be sent. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -119,35 +130,57 @@ export default function OtwLeadCaptureCard({
           {subtitle ? <div className="text-sm text-muted-foreground">{subtitle}</div> : null}
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold uppercase tracking-wide text-white/60">Name (optional)</div>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+        <form onSubmit={(event) => void submit(event)} className="relative space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label htmlFor={fieldId + '-name'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Name (optional)</label>
+              <Input id={fieldId + '-name'} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoComplete="name" maxLength={120} />
+            </div>
+            {askBusiness ? (
+              <div className="space-y-1">
+                <label htmlFor={fieldId + '-business'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Business name (optional)</label>
+                <Input id={fieldId + '-business'} value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="Business name" autoComplete="organization" maxLength={160} />
+              </div>
+            ) : null}
+            <div className="space-y-1">
+              <label htmlFor={fieldId + '-email'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Email</label>
+              <Input id={fieldId + '-email'} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" autoComplete="email" maxLength={254} />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor={fieldId + '-phone'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Phone (email or phone required)</label>
+              <Input id={fieldId + '-phone'} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" type="tel" autoComplete="tel" minLength={7} maxLength={40} />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label htmlFor={fieldId + '-message'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Message (optional)</label>
+              <Textarea
+                id={fieldId + '-message'}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder={askBusiness ? 'Industry, what you need, how often and preferred times' : 'What do you need help with?'}
+                maxLength={4000}
+                className="min-h-[90px]"
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <div className="text-xs font-semibold uppercase tracking-wide text-white/60">Email</div>
-            <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" />
-          </div>
-          <div className="space-y-1">
-            <div className="text-xs font-semibold uppercase tracking-wide text-white/60">Phone (optional)</div>
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" />
-          </div>
-          <div className="space-y-1 sm:col-span-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-white/60">Message (optional)</div>
-            <Textarea
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="What do you need help with?"
-              className="min-h-[90px]"
-            />
-          </div>
-        </div>
 
-        <div className="flex justify-end">
-          <OtwButton onClick={() => void submit()} disabled={loading} variant="gold">
-            {loading ? 'Sending...' : ctaLabel}
-          </OtwButton>
-        </div>
+          <div aria-hidden="true" className="absolute left-[-9999px] h-px w-px overflow-hidden">
+            <label htmlFor={fieldId + '-website'}>Leave this empty</label>
+            <input id={fieldId + '-website'} value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" />
+          </div>
+
+          {error ? <p role="alert" className="text-sm text-red-800 dark:text-red-200">{error}</p> : null}
+          {reference ? (
+            <p role="status" className="text-sm text-emerald-800 dark:text-emerald-200">
+              We received your information and will follow up. Reference: <span className="break-all">{reference}</span>
+            </p>
+          ) : null}
+
+          <div className="flex justify-end">
+            <OtwButton type="submit" disabled={loading} variant="gold">
+              {loading ? 'Sending...' : ctaLabel}
+            </OtwButton>
+          </div>
+        </form>
       </div>
     </OtwCard>
   );

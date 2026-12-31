@@ -1,5 +1,7 @@
 export const runtime = 'nodejs';
 
+import { afterResponse } from '@/lib/after-response';
+import { sendBookingStatusEmail } from '@/lib/booking-status-email';
 import { assertScheduledBookingCapacity, ScheduledCapacityError } from '@/lib/scheduled-booking-capacity';
 import { NextResponse, NextRequest } from 'next/server';
 import { DeliveryRequestStatus, Prisma } from '@prisma/client';
@@ -169,6 +171,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (!updated) {
       return NextResponse.json({ success: false, error: 'Request changed. Refresh and try again.' }, { status: 409 });
     }
+    if (to === DeliveryRequestStatus.ASSIGNED) await afterResponse(() => sendBookingStatusEmail(id, 'CONFIRMED'));
 
     return NextResponse.json({ success: true, request: updated });
   } catch (e) {

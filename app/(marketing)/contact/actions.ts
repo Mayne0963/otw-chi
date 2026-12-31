@@ -7,7 +7,8 @@ import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { after } from 'next/server';
+import { afterResponse } from '@/lib/after-response';
+import { deliverLeadNotifications } from '@/lib/lead-notification';
 import { notifyContactMessage } from '@/lib/contact-notification';
 import { z } from 'zod';
 
@@ -63,8 +64,6 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
     return { values: payload, error: 'Your message could not be saved. Please try again.' };
   }
 
-  after(() => notifyContactMessage({ id, ...parsed.data }));
-
   if (sessionId.length >= 8) {
     const customerProfile = dbUserId
       ? await prisma.customerProfile
@@ -90,7 +89,7 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
       .catch(() => null);
   }
 
-  await prisma.otwLead
+  const lead = await prisma.otwLead
     .createMany({
       data: {
         id,
@@ -103,6 +102,11 @@ export async function submitContactMessage(_previous: ContactState, formData: Fo
       skipDuplicates: true,
     })
     .catch(() => null);
+
+  // The live site once saved messages without telling anyone. Keep this notification.
+  await afterResponse(() => lead
+    ? deliverLeadNotifications(id)
+    : notifyContactMessage({ id, ...parsed.data }));
 
   revalidatePath('/contact');
   redirect('/contact?sent=1');

@@ -4,6 +4,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
+import { randomUUID } from 'node:crypto';
+import { afterResponse } from '@/lib/after-response';
+import { deliverLeadNotifications } from '@/lib/lead-notification';
+import { savePublicLead } from '@/lib/public-lead';
 import { getSlackWebhookUrl, postToSlackWebhook } from '@/lib/services/slack';
 
 const interestTypeSchema = z.enum([
@@ -37,6 +41,10 @@ const MAX_METADATA_CHARS = 10_000;
 
 const leadSchema = z
   .object({
+    submissionId: z.string().uuid().optional(),
+    // Hidden field. People never see it, so a value means an automated submission.
+    website: z.string().max(500).optional(),
+    businessName: z.string().trim().min(1).max(160).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     email: z.string().trim().email().max(254).optional(),
     phone: z.string().trim().min(7).max(40).optional(),
@@ -48,8 +56,8 @@ const leadSchema = z
   })
   .strict()
   .refine(
-    (value) => Boolean(value.email || value.phone || value.message),
-    { message: 'At least one of email, phone, or message is required.' },
+    (value) => Boolean(value.email || value.phone),
+    { message: 'An email address or phone number is required.' },
   );
 
 function safeJsonSize(value: unknown): number {
@@ -103,7 +111,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const parsed = leadSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Invalid lead payload' }, { status: 400 });
+      return NextResponse.json({ error: 'Check your email address or phone number and try again.' }, { status: 400 });
     }
 
     if (parsed.data.metadata && safeJsonSize(parsed.data.metadata) > MAX_METADATA_CHARS) {
@@ -111,24 +119,36 @@ export async function POST(request: Request) {
     }
 
     const prisma = getPrisma();
-    const created = await prisma.otwLead.create({
-      data: {
-        name: normalizeOptionalText(parsed.data.name) ?? undefined,
-        email: normalizeOptionalText(parsed.data.email) ?? undefined,
-        phone: normalizeOptionalText(parsed.data.phone) ?? undefined,
-        interestType: parsed.data.interestType,
-        serviceType: parsed.data.serviceType ?? undefined,
-        sourcePage: normalizeOptionalText(parsed.data.sourcePage) ?? undefined,
-        message: normalizeOptionalText(parsed.data.message) ?? undefined,
-        metadata: parsed.data.metadata ? { clientMetadata: parsed.data.metadata } as Prisma.InputJsonValue : undefined,
+    const id = parsed.data.submissionId ?? randomUUID();
+    if (parsed.data.website?.trim()) return NextResponse.json({ ok: true, id });
+
+    const saved = await savePublicLead(prisma, {
+      id,
+      name: normalizeOptionalText(parsed.data.name),
+      email: normalizeOptionalText(parsed.data.email),
+      phone: normalizeOptionalText(parsed.data.phone),
+      interestType: parsed.data.interestType,
+      serviceType: parsed.data.serviceType ?? null,
+      sourcePage: normalizeOptionalText(parsed.data.sourcePage),
+      message: normalizeOptionalText(parsed.data.message),
+      metadata: {
+        ...(parsed.data.businessName ? { businessName: parsed.data.businessName } : {}),
+        ...(parsed.data.metadata ? { clientMetadata: parsed.data.metadata as Prisma.InputJsonObject } : {}),
       },
-      select: { id: true },
-    });
+    }, process.env.VERCEL === '1' ? request.headers.get('x-vercel-forwarded-for') : null);
+    if (saved.status === 'limited') {
+      return NextResponse.json({ error: 'Too many messages were sent recently. Please try again in an hour.' }, { status: 429 });
+    }
+    if (saved.status === 'conflict') {
+      return NextResponse.json({ error: 'This submission has changed. Refresh the page and try again.' }, { status: 409 });
+    }
+
+    await afterResponse(() => deliverLeadNotifications(saved.id));
 
     if (HIGH_VALUE_INTEREST_TYPES.has(parsed.data.interestType)) {
       const webhookUrl = resolveLeadSlackWebhookUrl();
       if (webhookUrl) {
-        postToSlackWebhook({
+        await afterResponse(() => postToSlackWebhook({
           webhookUrl,
           text: formatLeadSlackAlert({
             interestType: parsed.data.interestType,
@@ -140,13 +160,13 @@ export async function POST(request: Request) {
           }),
         }).catch((error) => {
           console.warn('[otw:leads] Slack alert failed', error);
-        });
+        }));
       }
     }
 
-    return NextResponse.json({ ok: true, id: created.id });
+    return NextResponse.json({ ok: true, id: saved.id });
   } catch (error) {
     console.error('[otw:leads] error', error);
-    return NextResponse.json({ ok: false }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'Your message could not be saved. Please try again.' }, { status: 500 });
   }
 }

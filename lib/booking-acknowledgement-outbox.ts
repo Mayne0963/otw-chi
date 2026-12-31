@@ -2,9 +2,11 @@ import 'server-only';
 import type { DeliveryRequest, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { getPrisma } from '@/lib/db';
+import { afterResponse } from '@/lib/after-response';
+import { notifyOwnerOfBooking } from '@/lib/booking-status-email';
 import { buildDeliveryRequestAcknowledgementPreview } from '@/lib/customer-acknowledgements';
 import {
-  canSendTransactionalEmails, getDefaultFromEmail, getDefaultFromName, sendTransactionalEmail, TransactionalEmailError,
+  canEmailCustomers, getDefaultFromEmail, getDefaultFromName, sendTransactionalEmail, TransactionalEmailError,
 } from '@/lib/email/transactional';
 
 const payloadSchema = z.object({
@@ -19,7 +21,7 @@ const maxAttempts = 5;
 const retryWindowMs = 23 * 60 * 60 * 1000;
 
 function enabled() {
-  return process.env.OTW_SYNTHETIC_STAGING !== 'true' && canSendTransactionalEmails();
+  return process.env.OTW_SYNTHETIC_STAGING !== 'true' && canEmailCustomers();
 }
 
 export async function queueBookingAcknowledgement(tx: Prisma.TransactionClient, request: DeliveryRequest) {
@@ -94,7 +96,13 @@ export async function deliverBookingAcknowledgement(requestId: string, now = new
   });
 }
 
+/** Call once after a new booking commits. */
 export async function tryBookingAcknowledgement(requestId: string) {
+  if (process.env.OTW_SYNTHETIC_STAGING !== 'true') await afterResponse(() => notifyOwnerOfBooking(requestId));
+  await attemptAcknowledgement(requestId);
+}
+
+async function attemptAcknowledgement(requestId: string) {
   try {
     await deliverBookingAcknowledgement(requestId);
   } catch {
@@ -109,7 +117,7 @@ export async function drainBookingAcknowledgements() {
     orderBy: { availableAt: 'asc' }, take: 20, select: { requestId: true },
   });
   for (let start = 0; start < jobs.length; start += 5) {
-    await Promise.all(jobs.slice(start, start + 5).map(({ requestId }) => tryBookingAcknowledgement(requestId)));
+    await Promise.all(jobs.slice(start, start + 5).map(({ requestId }) => attemptAcknowledgement(requestId)));
   }
   return jobs.length;
 }

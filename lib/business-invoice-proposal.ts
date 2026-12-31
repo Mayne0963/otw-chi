@@ -22,7 +22,21 @@ function sameIntake(saved: BusinessMembershipInvoiceRequest, input: Intake) {
 export async function proposalInvoiceIntake(input: Intake, mode: 'lookup' | 'create') {
   const prisma = getPrisma();
   const sourceLeadId = input.sourceLeadId;
-  if (!sourceLeadId) return mode === 'create' ? prisma.businessMembershipInvoiceRequest.create({ data: input }) : null;
+  if (!sourceLeadId) {
+    if (mode !== 'create') return null;
+    const email = input.primaryContactEmail.toLowerCase();
+    return prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'invoice-request:' + email}, 0))`;
+      const recent = await tx.businessMembershipInvoiceRequest.findMany({
+        where: { sourceLeadId: null, primaryContactEmail: { equals: email, mode: 'insensitive' }, createdAt: { gt: new Date(Date.now() - 3_600_000) } },
+        orderBy: { createdAt: 'desc' }, take: 5,
+      });
+      const repeat = recent.find(row => row.status === 'PENDING' && sameIntake(row, input));
+      if (repeat) return repeat;
+      if (recent.length >= 5) throw new ProposalReviewError(429, 'Too many requests were sent recently. Please try again in an hour.');
+      return tx.businessMembershipInvoiceRequest.create({ data: input });
+    });
+  }
   if (!input.userId) throw new ProposalReviewError(401, 'Sign in to attach your preliminary proposal.');
   return prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "OtwLead" WHERE id = ${sourceLeadId} FOR UPDATE`;

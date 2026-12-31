@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
+import { afterResponse } from '@/lib/after-response';
+import { deliverLeadNotifications } from '@/lib/lead-notification';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
 import { validateAddress } from '@/lib/geocoding';
@@ -95,6 +97,23 @@ export async function POST(req: Request) {
 
     const invoiceRequest = await proposalInvoiceIntake({ ...intake, validatedAddress, addressValidatedAt }, 'create');
     if (!invoiceRequest) throw new Error('Invoice intake unavailable');
+
+    // A saved lead carries the owner notice and its retry. Keep tax IDs out of email.
+    const leadId = `invoice-${invoiceRequest.id}`;
+    const lead = await prisma.otwLead.createMany({
+      data: {
+        id: leadId, name: data.primaryContactFullName, email: data.primaryContactEmail, phone: data.primaryContactPhone,
+        interestType: 'BUSINESS_ACCOUNT', sourcePage: '/pricing',
+        message: `Requested an invoice for ${invoiceRequest.planName}. Review it under Admin, Memberships.`,
+        metadata: {
+          invoiceRequestId: invoiceRequest.id, businessName: data.businessLegalName, planName: invoiceRequest.planName,
+          employeeCount: data.employeeCount, industryType: data.industryType,
+        },
+      },
+      skipDuplicates: true,
+    }).catch(() => null);
+    if (!lead) console.error('[BusinessMembershipInvoiceRequest] Lead notice was not saved', invoiceRequest.id);
+    await afterResponse(() => deliverLeadNotifications(leadId));
 
     revalidatePath('/admin/memberships');
     revalidatePath('/dashboard/proposals');

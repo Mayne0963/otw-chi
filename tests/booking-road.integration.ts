@@ -63,6 +63,7 @@ vi.mock('@/lib/otw-slack', () => ({ canSendSlackOtwRequestAlerts: () => false })
 vi.mock('@/lib/email/transactional', async (original) => ({
   ...await original<typeof import('@/lib/email/transactional')>(),
   canSendTransactionalEmails: () => true,
+  canEmailCustomers: () => true,
   sendTransactionalEmail: mocks.email,
 }));
 
@@ -72,6 +73,14 @@ const post = (body: object, key: string = randomUUID()) =>
     headers: { 'Idempotency-Key': key },
     body: JSON.stringify(body),
   });
+// Inactive programs may acknowledge a request, never imply a confirmed booking.
+function expectOnlyNonbindingReceipts(leadId: string) {
+  expect(mocks.email).toHaveBeenCalled();
+  for (const [message] of mocks.email.mock.calls) {
+    expect(message.idempotencyKey).toBe(`lead-receipt-${leadId}`);
+    expect(message.text).toContain('not a confirmed booking');
+  }
+}
 const addresses = ['100 Pickup', '200 Stop', '300 Destination'];
 const request = {
   pickup: addresses[0],
@@ -303,7 +312,8 @@ it('snapshots configured planning assumptions without creating an operational bo
   const replay = await order(post(request));
   expect(await replay.json()).toMatchObject({ id: result.id, estimatedPriceCents: result.estimatedPriceCents });
   const retained = await db.otwLead.findUniqueOrThrow({ where: { id: result.id } });
-  expect(retained.metadata).toEqual(saved.metadata);
+  const planning = (metadata: unknown) => ({ ...(metadata as Record<string, unknown>), notification: undefined });
+  expect(planning(retained.metadata)).toEqual(planning(saved.metadata));
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
   expect(await db.paymentTransaction.count({ where: { userId } })).toBe(0);
 });
@@ -332,7 +342,7 @@ it('automatically prepares one owner-visible recurring business proposal and pre
   expect(await getPreliminaryProposals(userId)).toEqual(proposals);
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
   expect(await db.paymentTransaction.count({ where: { userId } })).toBe(0);
-  expect(mocks.email).not.toHaveBeenCalled();
+  expectOnlyNonbindingReceipts(first.id);
   expect(mocks.notify).not.toHaveBeenCalled();
 });
 
@@ -399,7 +409,7 @@ it.each([
   });
   expect(await db.deliveryRequest.count({ where: { userId } })).toBe(0);
   expect(mocks.fetch).not.toHaveBeenCalled();
-  expect(mocks.email).not.toHaveBeenCalled();
+  expectOnlyNonbindingReceipts(lead.id);
   expect(mocks.notify).not.toHaveBeenCalled();
 });
 
@@ -562,8 +572,10 @@ it('retains failed acknowledgements and retries the same payload once on concurr
   }));
   const drains = await Promise.all([run(), run()]);
   expect(drains.map((reply) => reply.status)).toEqual([200, 200]);
-  expect(mocks.email).toHaveBeenCalledTimes(2);
-  expect(mocks.email.mock.calls[1][0]).toEqual(mocks.email.mock.calls[0][0]);
+  // The same daily job also retries inquiry emails, so look only at this booking.
+  const attempts = mocks.email.mock.calls.filter(([message]) => message.idempotencyKey === `booking-acknowledgement/${id}`);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1][0]).toEqual(attempts[0][0]);
   expect(await db.bookingAcknowledgement.findUnique({ where: { requestId: id } })).toMatchObject({
     status: 'SENT', attempts: 2, providerMessageId: 'fixture-provider-message', payload: {},
   });

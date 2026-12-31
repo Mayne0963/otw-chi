@@ -1,6 +1,7 @@
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+import { describeLead, leadDetails } from '@/lib/lead-notification';
 import { NextResponse } from 'next/server';
 import { getPrisma } from '@/lib/db';
 import { requireRole } from '@/lib/auth';
@@ -88,7 +89,7 @@ export async function GET() {
     prisma.otwSiteEvent.count({ where: { eventType: 'LOGIN_REQUIRED' } }),
     prisma.otwLead.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      take: 100,
       select: {
         id: true,
         createdAt: true,
@@ -99,6 +100,8 @@ export async function GET() {
         phone: true,
         sourcePage: true,
         message: true,
+        qualificationSource: true,
+        metadata: true,
       },
     }),
     prisma.otwSiteEvent.findMany({
@@ -206,7 +209,12 @@ export async function GET() {
       },
     },
     recent: {
-      leads: recentLeads,
+      leads: recentLeads.map(({ metadata, qualificationSource, ...lead }) => ({
+        ...lead,
+        kind: describeLead({ ...lead, qualificationSource, metadata }),
+        details: leadDetails(metadata).flatMap(([label, value]) => value ? [`${label}: ${value}`] : []),
+        ownerNotified: record(record(metadata).notification).owner === 'SENT',
+      })),
       events: recentEvents,
     },
   });

@@ -266,25 +266,6 @@ export default function BusinessMembershipInvoiceRequestDialog({
           planName: plan.name,
         },
       });
-
-      // Capture a lightweight lead record for go-to-market follow-up (avoid addresses/tax IDs).
-      void fetch('/api/otw/leads', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          name: parsed.data.primaryContactFullName,
-          email: parsed.data.primaryContactEmail,
-          phone: parsed.data.primaryContactPhone,
-          interestType: 'BUSINESS_ACCOUNT',
-          sourcePage: window.location.pathname,
-          message: `Business membership invoice request: ${plan.name}`,
-          metadata: {
-            planName: plan.name,
-            employeeCount: parsed.data.employeeCount,
-            industryType: parsed.data.industryType,
-          },
-        }),
-      }).catch(() => null);
     } catch (error) {
       setFormError(
         error instanceof Error
