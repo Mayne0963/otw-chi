@@ -1022,9 +1022,9 @@ export default function OrderPage() {
               </Select>
             </div>
             {!isSignedIn && !isLoading ? (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-200">
                 <div className="font-semibold">Sign in required</div>
-                <div className="mt-1 text-red-100/70">
+                <div className="mt-1 text-red-800 dark:text-red-100/70">
                   You can fill out the request now, but you must sign in before submitting.
                 </div>
                 <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -1069,11 +1069,11 @@ export default function OrderPage() {
             {isFoodJobSiteBenefit ? (
               <div className="space-y-4 rounded-lg border border-emerald-400/25 bg-emerald-500/10 p-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
+                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-100">
                     Job-Site Business
                   </label>
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-100/70" />
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-800 dark:text-emerald-100/70" />
                     <Input
                       value={jobSiteBusinessQuery}
                       onChange={(event) => setJobSiteBusinessQuery(event.target.value)}
@@ -1081,12 +1081,12 @@ export default function OrderPage() {
                       className="border-emerald-300/20 bg-black/20 pl-10 pr-10 text-white placeholder:text-white/40"
                     />
                     {isResolvingJobSiteBusiness ? (
-                      <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-emerald-100/70" />
+                      <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-emerald-800 dark:text-emerald-100/70" />
                     ) : null}
                   </div>
 
                   {missingJobSiteBusinessProfile ? (
-                    <div className="rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-200">
+                    <div className="rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-800 dark:text-red-200">
                       Your linked OTW True business has not saved a job-site address yet. Ask the business owner to
                       update Membership Manage before using this benefit.
                     </div>
@@ -1108,7 +1108,7 @@ export default function OrderPage() {
                             }`}
                           >
                             <div className="flex items-start gap-3">
-                              <Building2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-200" />
+                              <Building2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-800 dark:text-emerald-200" />
                               <div className="min-w-0">
                                 <div className="text-sm font-medium text-white">
                                   {business.businessLegalName}
@@ -1130,7 +1130,7 @@ export default function OrderPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
+                  <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-100">
                     Dropoff Address
                   </label>
                   {dropoffLines ? (
@@ -1147,7 +1147,7 @@ export default function OrderPage() {
                           {pickupToDropoffMiles.toFixed(1)} miles from pickup
                         </div>
                       ) : null}
-                      <div className="mt-2 text-[11px] uppercase tracking-[0.18em] text-emerald-200/80">
+                      <div className="mt-2 text-[11px] uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-200/80">
                         Locked to the business profile location on file
                       </div>
                     </div>
@@ -1317,7 +1317,7 @@ export default function OrderPage() {
 
             {otwTrueEntitlement ? (
               <div className="space-y-2 rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-3">
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200">
+                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-200">
                   OTW True Employee Benefit
                 </label>
                 <Select
@@ -1340,7 +1340,7 @@ export default function OrderPage() {
                     Roadside assist ({otwTrueEntitlement.remaining.roadsideAssists} remaining this year)
                   </option>
                 </Select>
-                <p className="text-xs text-emerald-100/80">
+                <p className="text-xs text-emerald-800 dark:text-emerald-100/80">
                   Linked to {otwTrueEntitlement.ownerName || otwTrueEntitlement.ownerEmail}. OTW True benefits make
                   the selected request complimentary.
                 </p>
@@ -1525,7 +1525,7 @@ export default function OrderPage() {
                     <p className="text-xs text-white/60">Checking upload status...</p>
                   ) : null}
                   {uploadsPaused ? (
-                    <p className="text-xs text-yellow-300">
+                    <p className="text-xs text-yellow-800 dark:text-yellow-300">
                       Uploads are temporarily paused. Please paste your pickup code or confirmation number.
                     </p>
                   ) : null}
