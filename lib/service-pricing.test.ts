@@ -18,13 +18,13 @@ describe('published prices', () => {
     expect(calculatePriceBreakdownCents({ miles: serviceMiles, serviceType: 'FOOD' }).totalCents).toBe(total);
   });
   it('fragile, concierge and Rescue', () => {
-    expect(quote({ serviceType: 'FRAGILE' }).totalCents).toBe(4100);
-    expect(quote({ serviceType: 'CONCIERGE' }).totalCents).toBe(4400);
+    expect(quote({ serviceType: 'FRAGILE' }).totalCents).toBe(4400);
+    expect(quote({ serviceType: 'CONCIERGE' }).totalCents).toBe(4700);
     expect(quote({ urgency: 'RESCUE' }).totalCents).toBe(7400);
     expect(quote({ urgency: 'PRIORITY' }).totalCents).toBe(4900);
     expect(quote({ urgency: 'EXPRESS' }).totalCents).toBe(5900);
-    expect(quote({ serviceType: 'FRAGILE', serviceMiles: 1 }).totalCents).toBe(2600);
-    expect(quote({ serviceType: 'CONCIERGE', serviceMiles: 1 }).totalCents).toBe(2900);
+    expect(quote({ serviceType: 'FRAGILE', serviceMiles: 1 }).totalCents).toBe(3000);
+    expect(quote({ serviceType: 'CONCIERGE', serviceMiles: 1 }).totalCents).toBe(3300);
   });
   it('rounds to tenths of a mile and lines always add up', () => {
     expect(quote({ serviceMiles: 8.04 }).totalCents).toBe(3900);
@@ -44,7 +44,7 @@ describe('published prices', () => {
     expect(extra({ shoppingMinutes: 45 })).toBe(4500);
     expect(extra({ returnOrExchange: true })).toBe(1500);
     expect(extra({ specialHandling: true })).toBe(1000);
-    expect(quote({ serviceType: 'FRAGILE', specialHandling: true }).totalCents).toBe(4100);
+    expect(quote({ serviceType: 'FRAGILE', specialHandling: true }).totalCents).toBe(4400);
     expect(extra({ serviceAt: new Date('2027-03-11T03:00:00Z') })).toBe(2000);
     expect(extra({ serviceAt: new Date('2027-12-26T03:00:00Z') })).toBe(2500);
   });

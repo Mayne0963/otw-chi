@@ -30,7 +30,7 @@ it('shows every approved price, and a waitlist instead of checkout when the data
   findConfig.mockRejectedValue(new Error('missing table'));
   findPlans.mockRejectedValue(new Error('missing table'));
   const html = await page({ plan: 'plus' });
-  for (const price of ['$15 + $3 a mile', 'From $25', '8 miles: $39', '8 miles: $41', '8 miles: $44', '+$35', '$60 an hour', '$520 / month', '$1,560 / month', '$2,600 / month',
+  for (const price of ['$15 + $3 a mile', 'From $25', '8 miles: $39', '$20 + $3 a mile', 'From $30', '8 miles: $44', '$23 + $3 a mile', 'From $33', '8 miles: $47', '+$35', '$60 an hour', '$520 / month', '$1,560 / month', '$2,600 / month',
     '35 Mayne Miles a month: $105', '60 Mayne Miles a month: $180', '95 Mayne Miles a month: $285', '152 Mayne Miles a month: $456', '248 Mayne Miles a month: $744']) expect(html).toContain(price);
   expect(html).toContain('Join the membership waitlist');
   expect(html).toContain('chosen:PLUS');
