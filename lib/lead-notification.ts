@@ -51,6 +51,7 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
     ['Return trip', when(m.returnFor)],
     ['How often', text(m.pickup) ? words(text(m.frequency)) : null],
     ['Estimated service miles', typeof m.estimatedMiles === 'number' ? m.estimatedMiles.toFixed(1) : null],
+    ['Website price for those miles', typeof m.websitePriceCents === 'number' ? '$' + (m.websitePriceCents / 100).toFixed(2) : null],
   ];
 }
 

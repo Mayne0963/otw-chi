@@ -4,7 +4,7 @@ import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
-import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
+import BusinessRoutes from '@/components/membership/BusinessRoutes';
 import { Check } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getActiveSubscription } from '@/lib/membership';
@@ -14,12 +14,6 @@ export default async function MembershipPage() {
   const user = await getCurrentUser();
   const sub = user ? await getActiveSubscription(user.id) : null;
   const prisma = getPrisma();
-  const customerProfile = user
-    ? await prisma.customerProfile.findUnique({
-        where: { userId: user.id },
-        select: { phone: true },
-      })
-    : null;
   const stripeReady =
     Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   const consumerPriceIds = consumerPriceIdsFromEnv();
@@ -30,10 +24,6 @@ export default async function MembershipPage() {
     'OTW PRO',
     'OTW ELITE',
     'OTW BLACK',
-    'OTW BUSINESS CORE',
-    'OTW BUSINESS PRO',
-    'OTW TRUE',
-    'OTW ENTERPRISE',
   ];
   const planRecords = await prisma.membershipPlan.findMany({
     where: { name: { in: planNames } },
@@ -41,39 +31,6 @@ export default async function MembershipPage() {
   const planMap = new Map(planRecords.map((plan) => [plan.name, plan]));
 
   const currentPlanName = sub?.plan?.name ?? null;
-
-  const businessPlans = [
-    {
-      id: planMap.get('OTW BUSINESS CORE')?.id ?? null,
-      name: 'OTW BUSINESS CORE',
-      price: '$699 / month',
-      features: ['Up to 5 users', 'Monthly invoice'],
-    },
-    {
-      id: planMap.get('OTW BUSINESS PRO')?.id ?? null,
-      name: 'OTW BUSINESS PRO',
-      price: '$1,199 / month',
-      features: ['Up to 15 users', 'Dedicated rep'],
-    },
-    {
-      id: planMap.get('OTW TRUE')?.id ?? null,
-      name: 'OTW TRUE',
-      price: 'Starting at $1,499 / month',
-      features: [
-        'Add and remove employees under one membership',
-        'Each employee gets a free OTW BASIC home-delivery membership',
-        'Free food delivery to the job site for all employees',
-        '2 free rides to/from work per employee each year',
-        '2 free roadside assists to/from work per employee each year',
-      ],
-    },
-    {
-      id: planMap.get('OTW ENTERPRISE')?.id ?? null,
-      name: 'OTW ENTERPRISE',
-      price: 'Custom',
-      features: ['SLA contracts', 'Guaranteed response times', 'Multi-location support'],
-    },
-  ];
 
   return (
     <OtwPageShell>
@@ -155,14 +112,7 @@ export default async function MembershipPage() {
 
         <div className="space-y-3">
           <h2 className="text-xl font-semibold">Business</h2>
-          <BusinessPlansGrid
-            plans={businessPlans}
-            requesterDefaults={{
-              fullName: user?.name ?? null,
-              email: user?.email ?? null,
-              phone: customerProfile?.phone ?? null,
-            }}
-          />
+          <BusinessRoutes />
         </div>
       </div>
     </OtwPageShell>
