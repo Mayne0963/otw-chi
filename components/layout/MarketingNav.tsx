@@ -27,7 +27,7 @@ function NavLinks() {
         href="/pricing" 
         className="text-sm font-medium text-muted-foreground hover:text-secondary transition-colors duration-300"
       >
-        Delivery Options
+        Pricing
       </Link>
       <Link
         href="/driver/apply"
@@ -123,7 +123,7 @@ export function MarketingNav() {
                     </SheetClose>
                     <SheetClose asChild>
                       <Link href="/pricing" className="text-lg font-medium hover:text-secondary transition-colors duration-300">
-                        Delivery Options
+                        Pricing
                       </Link>
                     </SheetClose>
                     <SheetClose asChild>

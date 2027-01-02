@@ -17,3 +17,16 @@ describe('OTW road routing',()=>{
   await expect(getProfitRoadRoute(points,points[0],'test',mock)).rejects.toThrow();
  });
 });
+
+it('retries a refused map key with the allowed site address, but not other failures', async () => {
+  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://ontheeway.com');
+  const body = { routes: [{ sections: [{ summary: { length: 1609.344, duration: 60 } }] }] };
+  const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) =>
+    (init?.headers as Record<string, string>)?.Origin === 'https://ontheeway.com' ? Response.json(body) : new Response('', { status: 401 }));
+  const a = { lat: 41.08, lng: -85.14 }, b = { lat: 41.13, lng: -85.13 };
+  expect((await getProfitRoadRoute([a, b], a, 'key', fetcher as never)).serviceMiles).toBeCloseTo(1);
+  const broken = vi.fn(async () => new Response('', { status: 500 }));
+  await expect(getProfitRoadRoute([a, b], a, 'key', broken as never)).rejects.toThrow();
+  expect(broken).toHaveBeenCalledTimes(3);
+  vi.unstubAllEnvs();
+});

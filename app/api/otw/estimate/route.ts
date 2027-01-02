@@ -1,5 +1,7 @@
 export const runtime = 'nodejs';
 
+import { getOtwConfig } from '@/lib/otw-config';
+import { getPrisma } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getActiveSubscription, getMembershipBenefits, getPlanCodeFromSubscription } from '@/lib/membership';
@@ -34,11 +36,13 @@ export async function POST(req: Request) {
       membershipBenefits = getMembershipBenefits(planCode);
     }
 
+    const { config } = await getOtwConfig(getPrisma());
     const pricing = calculatePriceBreakdownCents({
       miles,
       serviceType: serviceType as 'FOOD' | 'STORE' | 'FRAGILE' | 'CONCIERGE' | 'RIDE',
       discount: membershipBenefits.discount,
       waiveServiceFee: membershipBenefits.waiveServiceFee,
+      services: config.services,
     });
 
     const milesQuote = calculateServiceMiles({

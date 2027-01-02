@@ -39,7 +39,7 @@ export default function ServicesPage() {
       {
         serviceType: 'FRAGILE_ITEM',
         title: 'Fragile Delivery',
-        subtitle: 'White-glove handling for items that cannot be damaged.',
+        subtitle: 'Extra care for delicate items.',
         icon: ShieldCheck,
         bullets: ['Care-first handling', 'Extra communication', 'Photo confirmations'],
       },

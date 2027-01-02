@@ -70,6 +70,8 @@ const isPublicRoute = (pathname: string) => {
   if (matchesPath(pathname, '/sign-in')) return true;
   if (matchesPath(pathname, '/sign-up')) return true;
   if (matchesPath(pathname, '/order')) return true;
+  // Customer quotes are protected by an unguessable link.
+  if (matchesPath(pathname, '/quote')) return true;
   if (matchesPath(pathname, '/request')) return true;
   if (matchesPath(pathname, '/franchise')) return true;
   if (matchesPath(pathname, '/cities')) return true;

@@ -1,4 +1,4 @@
-import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
+import { consumerPlansFor, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
 import { Card } from '@/components/ui/card';
@@ -8,9 +8,11 @@ import { getCurrentUser } from '@/lib/auth/roles';
 import { getActiveSubscription } from '@/lib/membership';
 import { createCustomerPortal } from '@/app/actions/billing';
 import { getPrisma } from '@/lib/db';
+import PlanCards, { WaitlistLink } from '@/components/membership/PlanCards';
+import { getOtwConfig, membershipSalesActive } from '@/lib/otw-config';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
 import BusinessMembershipProfileForm from '@/components/membership/BusinessMembershipProfileForm';
-import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
+import BusinessRoutes from '@/components/membership/BusinessRoutes';
 import { BillingSync } from '@/app/(dashboard)/billing/BillingSync';
 import {
   addOtwTrueEmployeeAction,
@@ -38,10 +40,11 @@ export default async function MembershipManagePage({
   const checkoutCanceled = canceled === '1' || canceled === 'true';
 
   const sub = await getActiveSubscription(user.id);
-  const stripeReady =
-    Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   const consumerPriceIds = consumerPriceIdsFromEnv();
   const prisma = getPrisma();
+  const { config } = await getOtwConfig(prisma);
+  const plans = consumerPlansFor(config);
+  const salesOpen = membershipSalesActive() && Boolean(process.env.STRIPE_SECRET_KEY && process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   const customerProfile = await prisma.customerProfile.findUnique({
     where: { userId: user.id },
     select: { phone: true },
@@ -129,39 +132,6 @@ export default async function MembershipManagePage({
         orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
       })
     : [];
-
-  const businessPlans = [
-    {
-      id: planMap.get('OTW BUSINESS CORE')?.id ?? null,
-      name: 'OTW BUSINESS CORE',
-      price: '$699 / month',
-      features: ['Up to 5 users', 'Monthly invoice'],
-    },
-    {
-      id: planMap.get('OTW BUSINESS PRO')?.id ?? null,
-      name: 'OTW BUSINESS PRO',
-      price: '$1,199 / month',
-      features: ['Up to 15 users', 'Dedicated rep'],
-    },
-    {
-      id: planMap.get('OTW TRUE')?.id ?? null,
-      name: 'OTW TRUE',
-      price: 'Starting at $1,499 / month',
-      features: [
-        'Add and remove employees under one membership',
-        'Each employee gets a free OTW BASIC home-delivery membership',
-        'Free food delivery to the job site for all employees',
-        '2 free rides to/from work per employee each year',
-        '2 free roadside assists to/from work per employee each year',
-      ],
-    },
-    {
-      id: planMap.get('OTW ENTERPRISE')?.id ?? null,
-      name: 'OTW ENTERPRISE',
-      price: 'Custom',
-      features: ['SLA contracts', 'Guaranteed response times', 'Multi-location support'],
-    },
-  ];
 
   return (
     <OtwPageShell>
@@ -348,43 +318,19 @@ export default async function MembershipManagePage({
         </div>
       ) : (
         <div className="mt-3 space-y-6">
-          <div className="grid md:grid-cols-3 gap-4">
-            {consumerPlans.map((plan) => {
-              const record = planMap.get(plan.name);
-              const hasCheckoutPrice = Boolean(consumerPriceIds[plan.code] || record?.stripePriceId);
-              const disabled = !stripeReady || !hasCheckoutPrice;
-              return (
-                <Card key={plan.code} className="p-5 sm:p-6">
-                  <div className="text-xl font-bold">{plan.name}</div>
-                  <div className="text-sm opacity-70 mt-1">{plan.price}</div>
-                  <div className="mt-6">
-                    <PlanCheckoutButton
-                      plan={plan.code}
-                      planId={record?.id}
-                      priceId={record?.stripePriceId ?? consumerPriceIds[plan.code]}
-                      disabled={disabled}
-                      className="w-full"
-                    >
-                      {disabled ? 'Coming soon' : 'Choose Plan'}
-                    </PlanCheckoutButton>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
+          <PlanCards plans={plans} action={plan => {
+            const record = planMap.get(plan.name);
+            const priceId = record?.stripePriceId ?? consumerPriceIds[plan.code];
+            return salesOpen && priceId
+              ? <PlanCheckoutButton plan={plan.code} planId={record?.id} priceId={priceId} className="w-full">Choose Plan</PlanCheckoutButton>
+              : <WaitlistLink plan={plan} />;
+          }} />
 
           <Card className="p-5 sm:p-6">
-            <div className="text-xl font-bold">Business plans</div>
-            <div className="text-sm opacity-70 mt-1">Invoice billing with reliability-first dispatch.</div>
+            <div className="text-xl font-bold">Business Routes</div>
+            <div className="text-sm opacity-70 mt-1">Scheduled pickups and deliveries, billed monthly.</div>
             <div className="mt-6">
-              <BusinessPlansGrid
-                plans={businessPlans}
-                requesterDefaults={{
-                  fullName: user.name ?? null,
-                  email: user.email ?? null,
-                  phone: customerProfilePhone,
-                }}
-              />
+              <BusinessRoutes config={config} />
             </div>
           </Card>
         </div>

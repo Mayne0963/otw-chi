@@ -30,7 +30,7 @@ export const viewport: Viewport = {
 
 const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://ontheeway.com';
 const SITE_DESCRIPTION =
-  'Fort Wayne delivery and dispatch support for food, catering, local pickups, and business handoffs.';
+  'Consider it handled. Deliveries, errands and business routes in Fort Wayne and Allen County.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

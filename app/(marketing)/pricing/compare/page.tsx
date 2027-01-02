@@ -2,101 +2,36 @@ import Link from 'next/link';
 import MembershipCompareBuilder, {
   type MembershipComparePlan,
 } from '@/components/membership/MembershipCompareBuilder';
-import { getConsumerPlanDisplayPerks } from '@/lib/membership-perks';
+import { businessRoutesFor } from '@/lib/business-routes';
+import { consumerPlansFor } from '@/lib/consumer-plans';
+import { getPrisma } from '@/lib/db';
+import { getOtwConfig, type OtwConfig } from '@/lib/otw-config';
 
 export const dynamic = 'force-dynamic';
 
-const comparePlans: MembershipComparePlan[] = [
-  {
-    id: 'otw-basic',
-    name: 'OTW BASIC',
-    section: 'consumer',
-    price: '$99 / month',
+const comparePlans = (config: OtwConfig): MembershipComparePlan[] => [
+  ...consumerPlansFor(config).map(plan => ({
+    id: 'otw-' + plan.code,
+    name: plan.name,
+    section: 'consumer' as const,
+    price: plan.price,
     users: '1',
-    billing: 'Pay instantly',
-    perks: getConsumerPlanDisplayPerks('OTW BASIC'),
-  },
-  {
-    id: 'otw-plus',
-    name: 'OTW PLUS',
-    section: 'consumer',
-    price: '$169 / month',
-    users: '1',
-    billing: 'Pay instantly',
-    perks: getConsumerPlanDisplayPerks('OTW PLUS'),
-  },
-  {
-    id: 'otw-pro',
-    name: 'OTW PRO',
-    section: 'consumer',
-    price: '$269 / month',
-    users: '1',
-    billing: 'Pay instantly',
-    perks: getConsumerPlanDisplayPerks('OTW PRO'),
-  },
-  {
-    id: 'otw-elite',
-    name: 'OTW ELITE',
-    section: 'consumer',
-    price: '$429 / month',
-    users: '1',
-    billing: 'Pay instantly',
-    perks: getConsumerPlanDisplayPerks('OTW ELITE'),
-  },
-  {
-    id: 'otw-black',
-    name: 'OTW BLACK',
-    section: 'consumer',
-    price: '$699 / month',
-    users: '1',
-    billing: 'Pay instantly',
-    perks: getConsumerPlanDisplayPerks('OTW BLACK'),
-  },
-  {
-    id: 'otw-business-core',
-    name: 'OTW BUSINESS CORE',
-    section: 'business',
-    price: '$699 / month',
-    users: 'Up to 5',
+    billing: 'Monthly',
+    perks: plan.features,
+  })),
+  ...businessRoutesFor(config).map(route => ({
+    id: route.id,
+    name: route.name,
+    section: 'business' as const,
+    price: route.price,
+    users: 'Your team',
     billing: 'Monthly invoice',
-    perks: ['Offices', 'Realtors', 'Clinics', 'Auto dealers'],
-  },
-  {
-    id: 'otw-business-pro',
-    name: 'OTW BUSINESS PRO',
-    section: 'business',
-    price: '$1,199 / month',
-    users: 'Up to 15',
-    billing: 'Monthly invoice',
-    perks: ['Priority dispatch', 'Dedicated rep', 'Custom rules'],
-  },
-  {
-    id: 'otw-true',
-    name: 'OTW TRUE',
-    section: 'business',
-    price: 'Starting at $1,499 / month',
-    users: 'Up to 50',
-    billing: 'Monthly invoice',
-    perks: [
-      'Add/remove employees under one membership',
-      'Free OTW BASIC home deliveries for all added employees',
-      'Free job-site food delivery for employees',
-      '2 free rides to/from work per employee each year',
-      '2 free roadside assists to/from work per employee each year',
-    ],
-  },
-  {
-    id: 'otw-enterprise',
-    name: 'OTW ENTERPRISE',
-    section: 'business',
-    price: 'Custom',
-    users: 'Custom',
-    billing: 'Contract / SLA',
-    perks: ['Guaranteed response times', 'White-label potential', 'Multi-location support'],
-  },
+    perks: route.features,
+  })),
 ];
 
-export default function CompareMembershipsPage() {
+export default async function CompareMembershipsPage() {
+  const { config } = await getOtwConfig(getPrisma());
   return (
     <div className="space-y-6">
       <div className="space-y-2">
@@ -112,7 +47,7 @@ export default function CompareMembershipsPage() {
         </div>
       </div>
 
-      <MembershipCompareBuilder plans={comparePlans} />
+      <MembershipCompareBuilder plans={comparePlans(config)} />
     </div>
   );
 }

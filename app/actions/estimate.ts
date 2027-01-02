@@ -1,5 +1,6 @@
 'use server';
-// import { getPrisma } from '@/lib/db';
+import { getPrisma } from '@/lib/db';
+import { getOtwConfig } from '@/lib/otw-config';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getActiveSubscription, getMembershipBenefits, getPlanCodeFromSubscription } from '@/lib/membership';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
@@ -33,11 +34,13 @@ export async function getEstimateAction(formData: FormData) {
     membershipBenefits = getMembershipBenefits(planCode);
   }
 
+  const { config } = await getOtwConfig(getPrisma());
   const pricing = calculatePriceBreakdownCents({
     miles,
     serviceType: serviceType as 'FOOD' | 'STORE' | 'FRAGILE' | 'CONCIERGE' | 'RIDE',
     discount: membershipBenefits.discount,
     waiveServiceFee: membershipBenefits.waiveServiceFee,
+    services: config.services,
   });
 
   return {

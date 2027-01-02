@@ -1,16 +1,28 @@
-import { getConsumerPlanDisplayPerks } from '@/lib/membership-perks';
+import { DEFAULT_OTW_CONFIG, MAYNE_MILE_CENTS, type OtwConfig, type PlanKey } from './otw-config';
+import { formatCents } from './service-quote';
 
-export const consumerPlans = ([
-  { code: 'basic', name: 'OTW BASIC', cents: 9900 },
-  { code: 'plus', name: 'OTW PLUS', cents: 16900 },
-  { code: 'pro', name: 'OTW PRO', cents: 26900 },
-  { code: 'elite', name: 'OTW ELITE', cents: 42900 },
-  { code: 'black', name: 'OTW BLACK', cents: 69900 },
-] as const).map(plan => ({
-  ...plan,
-  price: '$' + plan.cents / 100 + ' / month',
-  features: getConsumerPlanDisplayPerks(plan.name),
-}));
+const BENEFITS: Record<PlanKey, string[]> = {
+  BASIC: ['Standard scheduling', 'Saved delivery preferences', 'Unused purchased value rolls over', 'Use part of a balance, pay the rest'],
+  PLUS: ['Everything in Basic', 'Preferred scheduling requests'],
+  PRO: ['Everything in Plus', 'Request your preferred representative', 'Help coordinating recurring errands'],
+  ELITE: ['Everything in Pro', 'Household contacts and preferences', 'Personal concierge coordination'],
+  BLACK: ['Everything in Elite', 'Highest scheduling priority when available', 'Personalized service planning', 'Coming later: apply for approved pay-on-delivery purchases'],
+};
+const CODES = ['BASIC', 'PLUS', 'PRO', 'ELITE', 'BLACK'] as const;
+
+export function consumerPlansFor(config: OtwConfig) {
+  return CODES.map(key => {
+    const { priceCents, creditsCents } = config.plans[key];
+    const mayneMiles = creditsCents / MAYNE_MILE_CENTS;
+    return {
+      key, code: key.toLowerCase() as Lowercase<PlanKey>, name: 'OTW ' + key, cents: priceCents, mayneMiles, creditsCents,
+      price: formatCents(priceCents) + ' / month',
+      features: [`${mayneMiles} Mayne Miles a month: ${formatCents(creditsCents)} of OTW service`, ...BENEFITS[key]],
+    };
+  });
+}
+/** Names and codes only. Read prices through consumerPlansFor with the active configuration. */
+export const consumerPlans = consumerPlansFor(DEFAULT_OTW_CONFIG);
 
 export function consumerPriceIdsFromEnv() {
   return {

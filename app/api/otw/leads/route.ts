@@ -7,6 +7,9 @@ import { getPrisma } from '@/lib/db';
 import { randomUUID } from 'node:crypto';
 import { afterResponse } from '@/lib/after-response';
 import { deliverLeadNotifications } from '@/lib/lead-notification';
+import { businessRoutesFor } from '@/lib/business-routes';
+import { consumerPlansFor } from '@/lib/consumer-plans';
+import { getOtwConfig } from '@/lib/otw-config';
 import { savePublicLead } from '@/lib/public-lead';
 import { getSlackWebhookUrl, postToSlackWebhook } from '@/lib/services/slack';
 
@@ -44,6 +47,14 @@ const leadSchema = z
     submissionId: z.string().uuid().optional(),
     // Hidden field. People never see it, so a value means an automated submission.
     website: z.string().max(500).optional(),
+    waitlistPlan: z.enum(['BASIC', 'PLUS', 'PRO', 'ELITE', 'BLACK', 'UNDECIDED']).optional(),
+    businessRoute: z.object({
+      plan: z.enum(['STARTER', 'REGULAR', 'DAILY', 'CUSTOM']),
+      visitsPerWeek: z.number().int().min(1).max(14).optional(),
+      stopsPerVisit: z.number().int().min(1).max(100).optional(),
+      schedule: z.string().trim().min(2).max(500),
+      stops: z.string().trim().min(2).max(1000),
+    }).strict().optional(),
     businessName: z.string().trim().min(1).max(160).optional(),
     name: z.string().trim().min(1).max(120).optional(),
     email: z.string().trim().email().max(254).optional(),
@@ -55,6 +66,8 @@ const leadSchema = z
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
+  .refine(value => !value.waitlistPlan || value.interestType === 'MEMBERSHIP_INTEREST', { message: 'Invalid waitlist request.' })
+  .refine(value => !value.businessRoute || value.interestType === 'BUSINESS_ACCOUNT', { message: 'Invalid business request.' })
   .refine(
     (value) => Boolean(value.email || value.phone),
     { message: 'An email address or phone number is required.' },
@@ -122,6 +135,14 @@ export async function POST(request: Request) {
     const id = parsed.data.submissionId ?? randomUUID();
     if (parsed.data.website?.trim()) return NextResponse.json({ ok: true, id });
 
+    const { waitlistPlan, businessRoute } = parsed.data;
+    const { config, version } = await getOtwConfig(prisma);
+    if ((waitlistPlan && !config.availability.membershipWaitlist) || (businessRoute && !config.availability.businessQuotes)) {
+      return NextResponse.json({ error: 'This form is closed right now. Please use the contact page.' }, { status: 503 });
+    }
+    const plan = waitlistPlan && waitlistPlan !== 'UNDECIDED' ? consumerPlansFor(config).find(({ key }) => key === waitlistPlan) : null;
+    const route = businessRoute ? businessRoutesFor(config).find(({ key }) => key === businessRoute.plan) : null;
+
     const saved = await savePublicLead(prisma, {
       id,
       name: normalizeOptionalText(parsed.data.name),
@@ -132,6 +153,9 @@ export async function POST(request: Request) {
       sourcePage: normalizeOptionalText(parsed.data.sourcePage),
       message: normalizeOptionalText(parsed.data.message),
       metadata: {
+        // Names and prices come from the server, never from the visitor.
+        ...(waitlistPlan ? { waitlist: true, planName: plan?.name ?? 'Undecided', planPrice: plan?.price ?? null, configVersion: version } : {}),
+        ...(businessRoute ? { businessRoute, planName: route?.name ?? 'Custom route', planPrice: route?.price ?? 'Custom quote', configVersion: version } : {}),
         ...(parsed.data.businessName ? { businessName: parsed.data.businessName } : {}),
         ...(parsed.data.metadata ? { clientMetadata: parsed.data.metadata as Prisma.InputJsonObject } : {}),
       },

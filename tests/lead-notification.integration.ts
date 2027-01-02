@@ -157,3 +157,22 @@ it('alerts the owner once per business membership request without the tax ID', a
   expect(sent()[0].text).toContain('OTW BUSINESS CORE');
   expect(sent()[0].text).not.toContain('3456789');
 });
+
+it('records a waitlist request with server prices and emails its details', async () => {
+  const input = lead({ interestType: 'MEMBERSHIP_INTEREST', waitlistPlan: 'PLUS', metadata: { planPrice: '$1' } });
+  expect((await post(input)).status).toBe(200);
+  expect(sent()[0].subject).toBe('New OTW membership waitlist request');
+  expect(sent()[0].text).toContain('$169 / month');
+  expect((await saved(input.submissionId)).metadata).toMatchObject({ waitlist: true, planName: 'OTW PLUS', configVersion: 0 });
+  expect((await post(lead({ waitlistPlan: 'PLUS' }))).status).toBe(400);
+});
+
+it('sends a business quote request with its plan, schedule, stops and price', async () => {
+  const businessRoute = { plan: 'REGULAR', schedule: 'Mon, Wed and Fri at 9', stops: 'Warehouse to four clinics', stopsPerVisit: 4, visitsPerWeek: 3 };
+  await post(lead({ businessName: 'Fixture Labs', businessRoute }));
+  expect(sent()[0].subject).toBe('New OTW business quote request');
+  for (const part of ['Regular Route', '$1,560 / month', 'Mon, Wed and Fri at 9', 'four clinics', 'Fixture Labs']) expect(sent()[0].text).toContain(part);
+  await post(lead({ businessRoute: { ...businessRoute, plan: 'CUSTOM' } }));
+  expect(sent()[1].text).toContain('Custom quote');
+  expect((await post(lead({ businessRoute: { ...businessRoute, visitsPerWeek: -3 } }))).status).toBe(400);
+});

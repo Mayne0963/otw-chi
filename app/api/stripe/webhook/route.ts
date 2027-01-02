@@ -12,6 +12,8 @@ import { activateMembershipInTransaction } from '@/lib/membership-activation';
 import {
   businessInvoiceEventId, prepareBusinessInvoiceReconciliation, recordBusinessInvoiceReconciliation,
 } from '@/lib/business-membership-invoice-reconciliation';
+import { prepareMembershipRefund, recordMembershipRefund } from '@/lib/membership-refunds';
+import { recordRoutePayment, ROUTE_INVOICE_PURPOSE } from '@/lib/route-billing';
 import { recordStripeRefund } from '@/lib/stripe-refund-ledger';
 import { evaluateDeliveryRequestLock } from '@/lib/refunds/lock';
 import { sendZapierWebhook } from '@/lib/services/zapier';
@@ -55,6 +57,8 @@ export async function POST(req: Request) {
     const businessInvoice = businessInvoiceId ? await prepareBusinessInvoiceReconciliation(db, businessInvoiceId, event.livemode) : null;
     const context = businessInvoiceId ? null : await prepareSubscription(event);
 
+    const membershipRefund = await prepareMembershipRefund(db, event);
+
     const maxAttempts = 5;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -65,6 +69,7 @@ export async function POST(req: Request) {
           });
           if (!receipt.count) return;
           if (businessInvoice) await recordBusinessInvoiceReconciliation(tx, businessInvoice);
+          if (membershipRefund) await recordMembershipRefund(tx, membershipRefund, event.id);
           if (context) return applyEvent(tx, event, context);
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 
@@ -627,6 +632,7 @@ async function applyEvent(
       if (context.status === 'CANCELED' || !(await canApplySubscription(context.userId, subscription))) return;
       await activateMembershipInTransaction(prisma, {
         ...context, planRecord: context.planRecord, invoiceId, subscriptionId,
+        subscriptionMetadata: subscription.metadata, amountPaidCents: session.amount_total ?? undefined,
       });
     } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
       if (!prepared.subscription) throw new Error('Missing subscription');
@@ -635,6 +641,7 @@ async function applyEvent(
       const invoice = event.data.object as Stripe.Invoice;
       if (invoice.status !== 'paid' || invoice.metadata?.purpose === 'business_membership_invoice_request') return;
       if (invoice.currency !== 'usd') throw new Error('Unexpected invoice currency');
+      if (invoice.metadata?.purpose === ROUTE_INVOICE_PURPOSE) return recordRoutePayment(prisma, event, invoice).then(() => undefined);
       if (invoice.metadata?.purpose === 'overage_invoice') {
         await markOverageInvoicePaid(invoice);
         return;
@@ -653,6 +660,7 @@ async function applyEvent(
           && context.status !== 'CANCELED' && await canApplySubscription(context.userId, subscription)) {
         await activateMembershipInTransaction(prisma, {
           ...context, planRecord: context.planRecord, subscriptionId, invoiceId: invoice.id,
+          subscriptionMetadata: subscription.metadata, amountPaidCents: invoice.amount_paid,
         });
       }
       if (invoice.amount_paid > 0) {

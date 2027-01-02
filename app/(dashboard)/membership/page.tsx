@@ -1,11 +1,12 @@
-import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
+import { consumerPlansFor, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import Link from 'next/link';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
 import OtwSectionHeader from '@/components/ui/otw/OtwSectionHeader';
-import OtwCard from '@/components/ui/otw/OtwCard';
+import MayneMilesExplainer from '@/components/membership/MayneMilesExplainer';
+import PlanCards, { WaitlistLink } from '@/components/membership/PlanCards';
+import { getOtwConfig, membershipSalesActive } from '@/lib/otw-config';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
-import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
-import { Check } from 'lucide-react';
+import BusinessRoutes from '@/components/membership/BusinessRoutes';
 import { getCurrentUser } from '@/lib/auth/roles';
 import { getActiveSubscription } from '@/lib/membership';
 import { getPrisma } from '@/lib/db';
@@ -14,14 +15,9 @@ export default async function MembershipPage() {
   const user = await getCurrentUser();
   const sub = user ? await getActiveSubscription(user.id) : null;
   const prisma = getPrisma();
-  const customerProfile = user
-    ? await prisma.customerProfile.findUnique({
-        where: { userId: user.id },
-        select: { phone: true },
-      })
-    : null;
-  const stripeReady =
-    Boolean(process.env.STRIPE_SECRET_KEY) && Boolean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
+  const { config } = await getOtwConfig(prisma);
+  const plans = consumerPlansFor(config);
+  const salesOpen = membershipSalesActive() && Boolean(process.env.STRIPE_SECRET_KEY && process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
   const consumerPriceIds = consumerPriceIdsFromEnv();
 
   const planNames = [
@@ -30,10 +26,6 @@ export default async function MembershipPage() {
     'OTW PRO',
     'OTW ELITE',
     'OTW BLACK',
-    'OTW BUSINESS CORE',
-    'OTW BUSINESS PRO',
-    'OTW TRUE',
-    'OTW ENTERPRISE',
   ];
   const planRecords = await prisma.membershipPlan.findMany({
     where: { name: { in: planNames } },
@@ -42,44 +34,11 @@ export default async function MembershipPage() {
 
   const currentPlanName = sub?.plan?.name ?? null;
 
-  const businessPlans = [
-    {
-      id: planMap.get('OTW BUSINESS CORE')?.id ?? null,
-      name: 'OTW BUSINESS CORE',
-      price: '$699 / month',
-      features: ['Up to 5 users', 'Monthly invoice'],
-    },
-    {
-      id: planMap.get('OTW BUSINESS PRO')?.id ?? null,
-      name: 'OTW BUSINESS PRO',
-      price: '$1,199 / month',
-      features: ['Up to 15 users', 'Dedicated rep'],
-    },
-    {
-      id: planMap.get('OTW TRUE')?.id ?? null,
-      name: 'OTW TRUE',
-      price: 'Starting at $1,499 / month',
-      features: [
-        'Add and remove employees under one membership',
-        'Each employee gets a free OTW BASIC home-delivery membership',
-        'Free food delivery to the job site for all employees',
-        '2 free rides to/from work per employee each year',
-        '2 free roadside assists to/from work per employee each year',
-      ],
-    },
-    {
-      id: planMap.get('OTW ENTERPRISE')?.id ?? null,
-      name: 'OTW ENTERPRISE',
-      price: 'Custom',
-      features: ['SLA contracts', 'Guaranteed response times', 'Multi-location support'],
-    },
-  ];
-
   return (
     <OtwPageShell>
       <OtwSectionHeader
         title="Membership Plans"
-        subtitle="Upgrade your OTW experience with exclusive benefits."
+        subtitle="Monthly service credit for people who use OTW often."
       />
       {user && (
         <Link href="/membership/agreements" className="mb-4 inline-block text-sm underline">
@@ -94,75 +53,24 @@ export default async function MembershipPage() {
           Compare Memberships
         </Link>
       </div>
-      {!stripeReady && (
-        <div className="mt-4 rounded-lg border border-amber-200/30 bg-amber-200/10 p-3 text-sm text-amber-100">
-          Stripe is not fully configured in this environment. Plan checkout is disabled.
-        </div>
-      )}
 
       <div className="mt-6 space-y-6">
         <div className="space-y-3">
-          <h2 className="text-xl font-semibold">Consumer</h2>
-          <div className="grid gap-6 md:grid-cols-3">
-            {consumerPlans.map((plan) => {
-              const record = planMap.get(plan.name);
-              const isCurrent = Boolean(currentPlanName && plan.name === currentPlanName);
-              const hasCheckoutPrice = Boolean(consumerPriceIds[plan.code] || record?.stripePriceId);
-              const disabled = isCurrent || !stripeReady || !hasCheckoutPrice;
-
-              return (
-                <OtwCard
-                  key={plan.code}
-                  className={`relative flex flex-col ${isCurrent ? 'border-otwGold bg-otwGold/5' : ''}`}
-                >
-                  {isCurrent && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                      <span className="bg-otwGold text-otwBlack px-3 py-1 rounded-full text-xs font-bold uppercase shadow-lg">
-                        Current Plan
-                      </span>
-                    </div>
-                  )}
-                  <div className="p-6 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-xl font-bold text-white">{plan.name}</h3>
-                      <span className="text-lg text-white/60">{plan.price}</span>
-                    </div>
-                    <ul className="space-y-3 mb-8 flex-1">
-                      {plan.features.map((feature, i) => (
-                        <li key={i} className="flex items-start gap-2 text-sm">
-                          <Check className="h-4 w-4 text-otwGold shrink-0 mt-0.5" />
-                          <span className="text-white/80">{feature}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="mt-auto">
-                      <PlanCheckoutButton
-                        plan={plan.code}
-                        planId={record?.id}
-                        priceId={record?.stripePriceId ?? consumerPriceIds[plan.code]}
-                        className={`w-full ${isCurrent ? 'opacity-50 cursor-default' : ''}`}
-                        disabled={disabled}
-                      >
-                        {isCurrent ? 'Active' : stripeReady ? 'Choose Plan' : 'Coming soon'}
-                      </PlanCheckoutButton>
-                    </div>
-                  </div>
-                </OtwCard>
-              );
-            })}
-          </div>
+          <h2 className="text-xl font-semibold">Personal</h2>
+          <PlanCards plans={plans} current={currentPlanName} action={plan => {
+            const record = planMap.get(plan.name);
+            const priceId = record?.stripePriceId ?? consumerPriceIds[plan.code];
+            if (currentPlanName === plan.name) return <span className="inline-flex min-h-11 items-center justify-center rounded-md border border-otwGold px-4 font-semibold">Active</span>;
+            return salesOpen && priceId
+              ? <PlanCheckoutButton plan={plan.code} planId={record?.id} priceId={priceId} className="w-full">Choose Plan</PlanCheckoutButton>
+              : <WaitlistLink plan={plan} />;
+          }} />
+          <MayneMilesExplainer />
         </div>
 
         <div className="space-y-3">
           <h2 className="text-xl font-semibold">Business</h2>
-          <BusinessPlansGrid
-            plans={businessPlans}
-            requesterDefaults={{
-              fullName: user?.name ?? null,
-              email: user?.email ?? null,
-              phone: customerProfile?.phone ?? null,
-            }}
-          />
+          <BusinessRoutes config={config} />
         </div>
       </div>
     </OtwPageShell>

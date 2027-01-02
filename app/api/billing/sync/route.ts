@@ -70,6 +70,8 @@ async function syncPaidCheckout(sessionId: string, user: { id: string; neonAuthI
     priceId,
     planRecord,
     invoiceId,
+    subscriptionMetadata: subscription.metadata,
+    amountPaidCents: latest.amount_paid,
   });
 }
 

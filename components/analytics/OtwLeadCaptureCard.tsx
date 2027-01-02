@@ -4,6 +4,7 @@ import { type FormEvent, useId, useRef, useState } from 'react';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import OtwButton from '@/components/ui/otw/OtwButton';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/use-toast';
 import { trackOtwEvent, type OtwServiceType } from '@/lib/analytics/otwTrack';
@@ -21,6 +22,8 @@ export type OtwLeadInterestType =
   | 'GENERAL_CONTACT'
   | 'LAUNCH_LIST';
 
+type Choice = { value: string; label: string };
+
 export default function OtwLeadCaptureCard({
   title,
   subtitle,
@@ -28,6 +31,9 @@ export default function OtwLeadCaptureCard({
   serviceType,
   ctaLabel = 'Submit',
   compact = false,
+  waitlistPlans,
+  routes,
+  defaultChoice,
 }: {
   title: string;
   subtitle?: string;
@@ -35,6 +41,11 @@ export default function OtwLeadCaptureCard({
   serviceType?: OtwServiceType;
   ctaLabel?: string;
   compact?: boolean;
+  /** Turns the card into a membership waitlist form. */
+  waitlistPlans?: Choice[];
+  /** Turns the card into a business quote form. */
+  routes?: Choice[];
+  defaultChoice?: string;
 }) {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -44,6 +55,12 @@ export default function OtwLeadCaptureCard({
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [businessName, setBusinessName] = useState('');
+  const choices = waitlistPlans ?? routes;
+  const [choice, setChoice] = useState(choices?.some(({ value }) => value === defaultChoice) ? defaultChoice! : choices?.at(-1)?.value ?? '');
+  const [schedule, setSchedule] = useState('');
+  const [stops, setStops] = useState('');
+  const [visitsPerWeek, setVisitsPerWeek] = useState('');
+  const [stopsPerVisit, setStopsPerVisit] = useState('');
   const [website, setWebsite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
@@ -79,6 +96,11 @@ export default function OtwLeadCaptureCard({
         serviceType: serviceType ?? undefined,
         sourcePage: window.location.pathname,
         message: trimmedMessage || undefined,
+        waitlistPlan: waitlistPlans ? choice : undefined,
+        businessRoute: routes ? {
+          plan: choice, schedule: schedule.trim(), stops: stops.trim(),
+          visitsPerWeek: Number(visitsPerWeek) || undefined, stopsPerVisit: Number(stopsPerVisit) || undefined,
+        } : undefined,
         metadata: {
           compact,
         },
@@ -115,6 +137,8 @@ export default function OtwLeadCaptureCard({
       setPhone('');
       setMessage('');
       setBusinessName('');
+      setSchedule('');
+      setStops('');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Your message could not be sent. Please try again.');
     } finally {
@@ -132,6 +156,14 @@ export default function OtwLeadCaptureCard({
 
         <form onSubmit={(event) => void submit(event)} className="relative space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
+            {choices ? (
+              <div className="space-y-1 sm:col-span-2">
+                <label htmlFor={fieldId + '-choice'} className="text-xs font-semibold uppercase tracking-wide text-white/60">{routes ? 'Route' : 'Membership'}</label>
+                <Select id={fieldId + '-choice'} value={choice} onChange={(e) => setChoice(e.target.value)}>
+                  {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </Select>
+              </div>
+            ) : null}
             <div className="space-y-1">
               <label htmlFor={fieldId + '-name'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Name (optional)</label>
               <Input id={fieldId + '-name'} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" autoComplete="name" maxLength={120} />
@@ -150,13 +182,33 @@ export default function OtwLeadCaptureCard({
               <label htmlFor={fieldId + '-phone'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Phone (email or phone required)</label>
               <Input id={fieldId + '-phone'} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" type="tel" autoComplete="tel" minLength={7} maxLength={40} />
             </div>
+            {routes ? (
+              <>
+                <div className="space-y-1">
+                  <label htmlFor={fieldId + '-visits'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Visits a week (optional)</label>
+                  <Input id={fieldId + '-visits'} type="number" inputMode="numeric" min={1} max={14} value={visitsPerWeek} onChange={(e) => setVisitsPerWeek(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor={fieldId + '-stops-count'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Stops each visit (optional)</label>
+                  <Input id={fieldId + '-stops-count'} type="number" inputMode="numeric" min={1} max={100} value={stopsPerVisit} onChange={(e) => setStopsPerVisit(e.target.value)} />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label htmlFor={fieldId + '-schedule'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Days and times</label>
+                  <Input id={fieldId + '-schedule'} required minLength={2} maxLength={500} value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="Monday and Thursday, 9 to 11 am" />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label htmlFor={fieldId + '-stops'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Pickup and dropoff places</label>
+                  <Textarea id={fieldId + '-stops'} required minLength={2} maxLength={1000} value={stops} onChange={(e) => setStops(e.target.value)} placeholder="Where the route starts, where it stops, and how many packages" className="min-h-[90px]" />
+                </div>
+              </>
+            ) : null}
             <div className="space-y-1 sm:col-span-2">
               <label htmlFor={fieldId + '-message'} className="text-xs font-semibold uppercase tracking-wide text-white/60">Message (optional)</label>
               <Textarea
                 id={fieldId + '-message'}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder={askBusiness ? 'Industry, what you need, how often and preferred times' : 'What do you need help with?'}
+                placeholder={routes ? 'Anything else OTW should know' : askBusiness ? 'Industry, what you need, how often and preferred times' : 'What do you need help with?'}
                 maxLength={4000}
                 className="min-h-[90px]"
               />

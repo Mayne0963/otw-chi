@@ -8,6 +8,7 @@ import {
 } from '@/lib/auth/server';
 import { resolveSessionUser } from '@/lib/auth/session-user';
 import { getPrisma } from '@/lib/db';
+import { membershipSalesActive } from '@/lib/otw-config';
 import { billingOrigin, resolveCheckoutPlan } from '@/lib/membership-checkout';
 import { getMembershipCustomer, startMembershipCheckout } from '@/lib/start-membership-checkout';
 import { getStripe } from '@/lib/stripe';
@@ -41,7 +42,7 @@ async function resolveSafeReturnPathFromRequestHeaders(
 }
 
 export async function createCheckoutSession(planCode: 'BASIC' | 'PLUS' | 'PRO' | 'ELITE' | 'BLACK') {
-  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true' || !stagingMembershipCheckoutAvailable()) throw new Error('Membership sales are not active.');
+  if (!membershipSalesActive() || !stagingMembershipCheckoutAvailable()) throw new Error('Membership sales are not active.');
   const neonSession = await getNeonSession();
   const userId = extractNeonAuthUserId(neonSession);
   

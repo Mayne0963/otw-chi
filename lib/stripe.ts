@@ -5,6 +5,10 @@ export function getStripe(): Stripe {
   if (!key) {
     throw new Error('Stripe secret not configured');
   }
+  // A test copy of the site must never reach real customers' money.
+  if (process.env.VERCEL_ENV === 'preview' && /^(sk|rk|rkcs)_live_/.test(key)) {
+    throw new Error('Live Stripe access is blocked on previews');
+  }
   return new Stripe(key, {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     apiVersion: '2024-12-18.acacia' as any,

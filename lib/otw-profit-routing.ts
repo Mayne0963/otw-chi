@@ -1,3 +1,4 @@
+import { fetchHere } from './navigation/hereEnv';
 import { buildRoutingV8Url, type HereRouteResponse } from './here';
 
 type Point = { lat: number; lng: number };
@@ -20,11 +21,7 @@ export async function getProfitRoadRoute(
     throw new Error('Routing unavailable');
   const leg = async (origin: Point, stops: Point[]) => {
     const url = buildRoutingV8Url({ origin, stops, apiKey });
-    const response = await fetcher(url, {
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(8000),
-    });
+    const response = await fetchHere(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) }, undefined, fetcher);
     if (!response.ok) throw new Error('Routing unavailable');
     const data = (await response.json()) as HereRouteResponse;
     const sections = data.routes?.[0]?.sections;
@@ -59,6 +56,7 @@ export async function getProfitRoadRoute(
     minutes: Math.ceil(
       (outbound.seconds + service.seconds + returnLeg.seconds) / 60 + 10 + points.length * 5,
     ),
+    drivingMinutes: (outbound.seconds + service.seconds + returnLeg.seconds) / 60,
     travelMinutes: Math.ceil(service.seconds / 60),
     positioning: outbound.legs[0],
     serviceLegs: service.legs,
