@@ -4,6 +4,7 @@ import {
 } from '@/lib/staging-membership';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { membershipSalesActive } from '@/lib/otw-config';
 import { resolveSessionUser } from '@/lib/auth/session-user';
 import { resolveCheckoutPlan } from '@/lib/membership-checkout';
 import {
@@ -23,7 +24,7 @@ const checkoutSchema = z
   .strict();
 
 export async function POST(req: Request) {
-  if (process.env.OTW_MEMBERSHIP_SALES_ACTIVE !== 'true' || !stagingMembershipCheckoutAvailable()) {
+  if (!membershipSalesActive() || !stagingMembershipCheckoutAvailable()) {
     return NextResponse.json(
       { error: 'Service activation pending. No payment or operational booking is available.' },
       { status: 503 },

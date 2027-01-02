@@ -63,6 +63,8 @@ export function DashboardSidebar({ role, onLinkClick }: DashboardSidebarProps) {
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "My Requests", href: "/requests", icon: Package },
       { label: "Membership", href: "/membership/manage", icon: CreditCard },
+      { label: "Mayne Miles", href: "/mayne-miles", icon: Wallet },
+      { label: "Preferences", href: "/preferences", icon: Settings },
       { label: "Support", href: "/support", icon: LifeBuoy },
       { label: "Settings", href: "/settings", icon: Settings },
     ]
@@ -123,6 +125,8 @@ export function DashboardSidebar({ role, onLinkClick }: DashboardSidebarProps) {
         defaultOpen: true,
         routes: [
           { label: "Admin Overview", href: "/admin", icon: ShieldAlert },
+          { label: "Quotes", href: "/admin/otw/quotes", icon: DollarSign },
+          { label: "Prices & Controls", href: "/admin/otw/control", icon: Settings },
           { label: "Requests", href: "/admin/requests", icon: Package },
           { label: "Drivers", href: "/admin/drivers", icon: Truck },
           { label: "Customers", href: "/admin/customers", icon: LayoutDashboard },

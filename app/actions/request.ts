@@ -1,5 +1,6 @@
 'use server';
 
+import { getOtwConfig } from '@/lib/otw-config';
 import { tryBookingAcknowledgement } from '@/lib/booking-acknowledgement-outbox';
 import { deliveryOperationsActive, deliveryProgramActive } from '@/lib/delivery-activation';
 import { z } from 'zod';
@@ -154,11 +155,13 @@ export async function createRequestAction(formData: FormData) {
     paymentPreference === 'MONTHLY' ? OverageBillingMode.INVOICE : OverageBillingMode.INSTANT;
 
   // Calculate cost with membership discount
+  const { config } = await getOtwConfig(getPrisma());
   const pricing = calculatePriceBreakdownCents({
     miles,
     serviceType: serviceType as 'FOOD' | 'STORE' | 'FRAGILE' | 'CONCIERGE' | 'RIDE',
     discount: membershipBenefits.discount,
     waiveServiceFee: membershipBenefits.waiveServiceFee,
+    services: config.services,
   });
   const finalPriceDollars = pricing.discountedBaseCents / 100;
   const paymentRequired = paymentPreference !== 'MONTHLY' && pricing.totalCents > 0;

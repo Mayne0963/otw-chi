@@ -1,3 +1,4 @@
+import { CREDIT_MODEL } from '@/lib/otw-config';
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
 import { billingOrigin, type resolveCheckoutPlan } from '@/lib/membership-checkout';
@@ -100,6 +101,8 @@ export async function startMembershipCheckout(user: User, selection: Selection) 
       planCode: selection.code,
       planName: selection.name,
       priceId: selection.priceId,
+      creditModel: CREDIT_MODEL,
+      creditCents: String(selection.creditsCents),
     };
     const session = await stripe.checkout.sessions.create(
       {

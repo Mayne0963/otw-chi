@@ -76,7 +76,7 @@ export default function AboutPage() {
         <div className="space-y-4">
           <h2 className="text-3xl font-semibold text-otwOffWhite">Our mission</h2>
           <p className="text-white/70">
-            We believe local delivery should feel like a white-glove service. Our dispatch
+            We believe local delivery should feel like a personal service. Our dispatch
             model pairs customer expectations with driver focus, creating a consistent
             experience from the first tap to the final handoff.
           </p>

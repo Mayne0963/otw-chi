@@ -1,6 +1,9 @@
 'use client';
 
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import EstimateSummary from '@/components/estimate/EstimateSummary';
+import ServiceOptionFields from '@/components/estimate/ServiceOptionFields';
+import { DEFAULT_OPTIONS, optionPayload, readOptions, useEstimate, type ServiceOptions } from '@/components/estimate/useEstimate';
 import { useRouter } from 'next/navigation';
 import { Building2, Loader2, MapPin, Plus, Search, X } from 'lucide-react';
 import OtwPageShell from '@/components/ui/otw/OtwPageShell';
@@ -206,6 +209,8 @@ type OrderDraft = {
   dropoffInstructions: string;
   scheduledDate: string;
   scheduledTime: string;
+  options: ServiceOptions;
+  intermediateStops: GeocodedAddress[];
 };
 
 function clearOrderDraft() {
@@ -261,6 +266,7 @@ export default function OrderPage() {
   const bookingId = useRef<string | null>(null);
   const uploadsPaused = pickupPassEnabled && base64Mode && !uploadsAllowed;
   const [draftReady, setDraftReady] = useState(false);
+  const [options, setOptions] = useState<ServiceOptions>(DEFAULT_OPTIONS);
 
   // Keep the form across sign-in. Tab-only storage; pickup codes and files are never saved.
   useEffect(() => {
@@ -281,7 +287,11 @@ export default function OrderPage() {
         if (draft.deliveryTiming) setDeliveryTiming(draft.deliveryTiming);
         if (draft.scheduledDate) setScheduledDate(draft.scheduledDate);
         if (draft.scheduledTime) setScheduledTime(draft.scheduledTime);
+        if (Array.isArray(draft.intermediateStops)) setIntermediateStops(draft.intermediateStops.slice(0, 20));
+        setOptions(readOptions(draft.options));
       }
+      const urgency = new URLSearchParams(window.location.search).get('urgency');
+      if (urgency) setOptions(current => readOptions({ ...current, urgency: urgency.toUpperCase() }));
     } catch {
       // Ignore unavailable storage or an unreadable draft.
     }
@@ -306,12 +316,14 @@ export default function OrderPage() {
         deliveryTiming,
         scheduledDate,
         scheduledTime,
+        options,
+        intermediateStops: intermediateStops.filter((stop): stop is GeocodedAddress => Boolean(stop)),
       };
       window.sessionStorage.setItem(ORDER_DRAFT_KEY, JSON.stringify(draft));
     } catch {
       // Storage may be unavailable; the form still works.
     }
-  }, [draftReady, pickupAddress, dropoffAddress, serviceType, notes, customerType, frequency, businessName, orderReference, pickupInstructions, dropoffInstructions, deliveryTiming, scheduledDate, scheduledTime]);
+  }, [draftReady, pickupAddress, dropoffAddress, serviceType, notes, customerType, frequency, businessName, orderReference, pickupInstructions, dropoffInstructions, deliveryTiming, scheduledDate, scheduledTime, options, intermediateStops]);
 
   useEffect(() => {
     void trackOtwEvent('REQUEST_STARTED', {
@@ -359,12 +371,15 @@ export default function OrderPage() {
         : null,
     [dropoffAddress, pickupAddress],
   );
-  const planPerks = useMemo(() => getMembershipPlanPerks(membershipPlan), [membershipPlan]);
   const resolvedIntermediateStops = useMemo(
     () => intermediateStops.filter((stop): stop is GeocodedAddress => Boolean(stop)),
     [intermediateStops],
   );
   const hasIncompleteIntermediateStops = intermediateStops.some((stop) => !stop);
+  const estimatePoints = pickupAddress && dropoffAddress && !hasIncompleteIntermediateStops
+    ? [pickupAddress, ...resolvedIntermediateStops, dropoffAddress].map(({ latitude, longitude }) => ({ lat: latitude, lng: longitude })) : null;
+  const estimate = useEstimate(estimatePoints, serviceType, options,
+    (deliveryTiming === 'SCHEDULED' && buildScheduledForIso(scheduledDate, scheduledTime)) || undefined);
   const isFoodJobSiteBenefit = otwTrueBenefitType === 'FOOD_JOB_SITE';
   const availableJobSiteBusinesses = useMemo(
     () => (otwTrueEntitlement?.jobSiteBusiness ? [otwTrueEntitlement.jobSiteBusiness] : []),
@@ -567,12 +582,6 @@ export default function OrderPage() {
       controller.abort();
     };
   }, [isSignedIn]);
-
-  useEffect(() => {
-    if (!planPerks.canUseMultiStop && intermediateStops.length > 0) {
-      setIntermediateStops([]);
-    }
-  }, [intermediateStops.length, planPerks.canUseMultiStop]);
 
   useEffect(() => {
     if (deliveryTiming !== 'SCHEDULED') {
@@ -831,6 +840,7 @@ export default function OrderPage() {
             label: stop.placeName || undefined,
           })),
           serviceType,
+          ...(serviceType === 'RIDE' || otwTrueBenefitType ? {} : optionPayload(options)),
           customerType,
           frequency,
           businessName: businessName.trim() || undefined,
@@ -990,8 +1000,8 @@ export default function OrderPage() {
         </OtwButton>
       </div>
       <OtwSectionHeader
-        title="Order Delivery"
-        subtitle={planPerks.canUseMultiStop ? 'Create a delivery request with optional intermediate stops' : 'Create a core pickup-and-delivery request'}
+        title="Tell us what you need handled"
+        subtitle="Send your request. OTW confirms availability and your price before anyone is sent."
       />
 
       <div className="mt-6 mx-auto w-full max-w-3xl space-y-6">
@@ -1001,9 +1011,7 @@ export default function OrderPage() {
             OTW does not place or pay for your order.
             Please order and pay directly with the restaurant or store before requesting delivery.
             Add the order name/number or upload a pickup QR code so your driver can pick it up smoothly.
-            {planPerks.canUseMultiStop
-              ? ' OTW Elite+ members can also add intermediate stops before the final dropoff.'
-              : null}
+            {' '}OTW is not an emergency service. For a medical, police or fire emergency, call 911.
           </p>
         </OtwCard>
 
@@ -1184,7 +1192,7 @@ export default function OrderPage() {
               </div>
             )}
 
-            {planPerks.canUseMultiStop ? (
+            {otwTrueBenefitType ? null : (
               <div className="space-y-3 rounded-lg border border-otwGold/25 bg-otwGold/10 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -1282,16 +1290,13 @@ export default function OrderPage() {
                   </div>
                 )}
               </div>
-            ) : isSignedIn && !isCheckingPaymentPolicy ? (
-              <div className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-white/60">
-                Multi-stop requests unlock on OTW Elite and above.
-              </div>
-            ) : null}
+            )}
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Service Type</label>
+                <label htmlFor="booking-service" className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Service Type</label>
                 <Select
+                  id="booking-service"
                   value={serviceType}
                   onChange={(event) => {
                     const value = event.target.value as ServiceType;
@@ -1394,8 +1399,15 @@ export default function OrderPage() {
               )}
             </div>
 
+            {serviceType !== 'RIDE' && !otwTrueBenefitType ? (
+              <div className="space-y-4">
+                <ServiceOptionFields value={options} onChange={setOptions} fragile={serviceType === 'FRAGILE'} />
+                <EstimateSummary {...estimate} />
+              </div>
+            ) : null}
+
             <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3">
-              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Payment Timing</label>
+              <span className="text-xs font-semibold uppercase tracking-[0.18em] text-white/60">Payment Timing</span>
               {isCheckingPaymentPolicy ? (
                 <p className="text-xs text-white/60">Checking your plan payment options...</p>
               ) : canChooseMonthlyPayments ? (

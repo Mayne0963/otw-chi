@@ -78,6 +78,7 @@ describe('session binding on migrated PostgreSQL', () => {
 
   it('stops both membership checkout entries before any Stripe write on collision', async () => {
     vi.stubEnv('OTW_MEMBERSHIP_SALES_ACTIVE', 'true');
+    vi.stubEnv('OTW_MAYNE_CREDITS_ACTIVE', 'true');
     const email = address();
     await db.user.create({ data: { email, neonAuthId: randomUUID() } });
     session.mockResolvedValue({ data: login(email) });
@@ -101,6 +102,7 @@ describe('membership checkout integrity', () => {
   }));
   const setup = () => {
     vi.stubEnv('OTW_MEMBERSHIP_SALES_ACTIVE', 'true');
+    vi.stubEnv('OTW_MAYNE_CREDITS_ACTIVE', 'true');
     vi.stubEnv('STRIPE_PRICE_BASIC', price.id);
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://otw.example.invalid');
     const data = login(address());

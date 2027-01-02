@@ -59,6 +59,7 @@ export async function getProfitRoadRoute(
     minutes: Math.ceil(
       (outbound.seconds + service.seconds + returnLeg.seconds) / 60 + 10 + points.length * 5,
     ),
+    drivingMinutes: (outbound.seconds + service.seconds + returnLeg.seconds) / 60,
     travelMinutes: Math.ceil(service.seconds / 60),
     positioning: outbound.legs[0],
     serviceLegs: service.legs,

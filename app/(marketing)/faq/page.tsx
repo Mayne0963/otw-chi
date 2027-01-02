@@ -28,7 +28,7 @@ const faqs: Faq[] = [
         No. You can request a one-time delivery whenever you need it. Memberships are optional and
         built for recurring users who want ongoing support. See{' '}
         <Link href="/pricing" className="text-secondary hover:underline">
-          Delivery Options
+          Pricing
         </Link>
         .
       </>
@@ -38,10 +38,18 @@ const faqs: Faq[] = [
   },
   {
     q: 'How is pricing set?',
-    a: 'The price is a start fee plus a rate for each mile from pickup to dropoff, with a minimum. OTW confirms your final price before dispatch. Current rates are on the Delivery Options page.',
+    a: 'The price is a start fee plus a rate for each mile from pickup to dropoff, with a minimum. OTW confirms your final price, and you approve it before anyone is sent. Current rates are on the Pricing page.',
     plain:
-      'The price is a start fee plus a rate for each mile from pickup to dropoff, with a minimum. OTW confirms your final price before dispatch. Current rates are on the Delivery Options page.',
+      'The price is a start fee plus a rate for each mile from pickup to dropoff, with a minimum. OTW confirms your final price, and you approve it before anyone is sent. Current rates are on the Pricing page.',
   },
+  ...[
+    ['What are Mayne Miles?', 'Mayne Miles are credit for OTW service that comes with a membership. One Mayne Mile is worth $3. A $35 delivery uses $35 of your balance. If your balance is short, you can use what is left and pay the rest.'],
+    ['Do Mayne Miles expire?', 'The value you paid for rolls over and does not expire. Memberships also add promotional value, which is planned to last 90 days, and you would be told before it ends.'],
+    ['Can Mayne Miles pay for food or store items?', 'No. They pay for OTW service only. They do not buy merchandise or gift cards and have no cash value.'],
+    ['Is urgent service guaranteed?', 'No. Priority, Express and Rescue move your request ahead, but each depends on who is available. OTW tells you the expected timing before you approve your quote. OTW is not an emergency service. For a medical, police or fire emergency, call 911.'],
+    ['When can I buy a membership?', 'Memberships are not on sale yet. You can join the waitlist on the Pricing page for free.'],
+    ['Will OTW buy something for me and let me pay at delivery?', 'Not yet. This is planned for approved Elite and Black members who meet account, verification and history requirements.'],
+  ].map(([q, a]) => ({ q, a, plain: a })),
   {
     q: 'Does OTW place or pay for my order?',
     a: 'No. For food and store pickups, you order and pay the merchant directly. OTW picks the order up and delivers it. Add the order name/number or a pickup code so your driver can collect it smoothly.',
@@ -65,9 +73,9 @@ const faqs: Faq[] = [
   },
   {
     q: 'What can OTW deliver?',
-    a: 'Food and catering, grocery and store runs, fragile or high-value items with white-glove handling, and local business handoffs.',
+    a: 'Food and catering, grocery and store runs, fragile or high-value items with careful handling, and local business handoffs.',
     plain:
-      'Food and catering, grocery and store runs, fragile or high-value items with white-glove handling, and local business handoffs.',
+      'Food and catering, grocery and store runs, fragile or high-value items with careful handling, and local business handoffs.',
   },
   {
     q: 'How do I order from Broski’s Kitchen?',

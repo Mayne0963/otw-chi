@@ -2,13 +2,15 @@ import Link from 'next/link';
 import MembershipCompareBuilder, {
   type MembershipComparePlan,
 } from '@/components/membership/MembershipCompareBuilder';
-import { businessRoutes } from '@/lib/business-routes';
-import { consumerPlans } from '@/lib/consumer-plans';
+import { businessRoutesFor } from '@/lib/business-routes';
+import { consumerPlansFor } from '@/lib/consumer-plans';
+import { getPrisma } from '@/lib/db';
+import { getOtwConfig, type OtwConfig } from '@/lib/otw-config';
 
 export const dynamic = 'force-dynamic';
 
-const comparePlans: MembershipComparePlan[] = [
-  ...consumerPlans.map(plan => ({
+const comparePlans = (config: OtwConfig): MembershipComparePlan[] => [
+  ...consumerPlansFor(config).map(plan => ({
     id: 'otw-' + plan.code,
     name: plan.name,
     section: 'consumer' as const,
@@ -17,7 +19,7 @@ const comparePlans: MembershipComparePlan[] = [
     billing: 'Monthly',
     perks: plan.features,
   })),
-  ...businessRoutes.map(route => ({
+  ...businessRoutesFor(config).map(route => ({
     id: route.id,
     name: route.name,
     section: 'business' as const,
@@ -28,7 +30,8 @@ const comparePlans: MembershipComparePlan[] = [
   })),
 ];
 
-export default function CompareMembershipsPage() {
+export default async function CompareMembershipsPage() {
+  const { config } = await getOtwConfig(getPrisma());
   return (
     <div className="space-y-6">
       <div className="space-y-2">
@@ -44,7 +47,7 @@ export default function CompareMembershipsPage() {
         </div>
       </div>
 
-      <MembershipCompareBuilder plans={comparePlans} />
+      <MembershipCompareBuilder plans={comparePlans(config)} />
     </div>
   );
 }

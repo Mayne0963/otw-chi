@@ -26,7 +26,7 @@ const variants: Record<Variant, string> = {
   gold:
     'bg-otwGold text-otwBlack shadow-otwGlow hover:bg-otwGold/90',
   red:
-    'bg-otwRed text-otwOffWhite shadow-otwSoft hover:bg-otwRed/90',
+    'bg-primary text-primary-foreground shadow-otwSoft hover:bg-primary/90',
   ghost:
     'bg-transparent text-otwOffWhite/90 border border-white/10 hover:bg-white/5',
   outline:

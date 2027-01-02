@@ -21,6 +21,8 @@ export function describeLead(lead: Pick<OtwLead, 'interestType' | 'metadata'>) {
     return lead.interestType === 'BUSINESS_ACCOUNT' ? 'Business service request' : 'Service request';
   }
   if (text(metadata.invoiceRequestId)) return 'Business membership request';
+  if (metadata.waitlist === true) return 'Membership waitlist request';
+  if (metadata.businessRoute) return 'Business quote request';
   switch (lead.interestType) {
     case 'BUSINESS_ACCOUNT': return 'Business partnership inquiry';
     case 'MEMBERSHIP_INTEREST': return 'Membership inquiry';
@@ -35,6 +37,8 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
   const m = record(metadataValue);
   const stops = Array.isArray(m.intermediateStops)
     ? m.intermediateStops.map(stop => text(record(stop).address)).filter(Boolean).join(' → ') : null;
+  const route = record(m.businessRoute);
+  const number = (value: unknown) => typeof value === 'number' ? value : null;
   const when = (value: unknown) => {
     const date = new Date(text(value) ?? NaN);
     return Number.isNaN(date.getTime()) ? null : formatIndianaTime(date);
@@ -42,6 +46,11 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
   return [
     ['Business', text(m.businessName)],
     ['Plan', text(m.planName)],
+    ['Listed price', text(m.planPrice)],
+    ['Visits a week', number(route.visitsPerWeek)],
+    ['Stops a visit', number(route.stopsPerVisit)],
+    ['Schedule', text(route.schedule)],
+    ['Pickup and dropoff places', text(route.stops)],
     ['Employees', typeof m.employeeCount === 'number' ? m.employeeCount : null],
     ['Industry', words(text(m.industryType))],
     ['Pickup', text(m.pickup)],
@@ -49,9 +58,13 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
     ['Dropoff', text(m.dropoff)],
     ['Requested time', when(m.scheduledFor) ?? (text(m.pickup) ? 'As soon as possible' : null)],
     ['Return trip', when(m.returnFor)],
+    ['Urgency', m.urgency === 'SCHEDULED' ? null : words(text(m.urgency))],
+    ['Dedicated hours', number(m.dedicatedHours)],
+    ['Shopping minutes', number(m.shoppingMinutes) || null],
+    ['Extras', [m.specialHandling === true && 'special handling', m.returnOrExchange === true && 'return or exchange'].filter(Boolean).join(', ') || null],
     ['How often', text(m.pickup) ? words(text(m.frequency)) : null],
     ['Estimated service miles', typeof m.estimatedMiles === 'number' ? m.estimatedMiles.toFixed(1) : null],
-    ['Website price for those miles', typeof m.websitePriceCents === 'number' ? '$' + (m.websitePriceCents / 100).toFixed(2) : null],
+    ['Website estimate', typeof m.websitePriceCents === 'number' ? '$' + (m.websitePriceCents / 100).toFixed(2) : null],
   ];
 }
 

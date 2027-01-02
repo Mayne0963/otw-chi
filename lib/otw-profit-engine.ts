@@ -1,34 +1,33 @@
-export const DEFAULT_PROFIT_CONFIG = {
-  vehicleCentsPerMile: 76, laborCentsPerHour: 2500, adminCents: 200,
-  processingRate: 0.03, processingFixedCents: 30, targetMargin: 0.20,
-  minimumCents: 2499,
-};
-export type ProfitConfig = typeof DEFAULT_PROFIT_CONFIG;
-export function calculateProfitQuote(input: {
-  serviceMiles: number; repositionMiles: number; minutes: number;
-  directExpenseCents?: number; config?: Partial<ProfitConfig>;
+import { DEFAULT_OTW_CONFIG, type OtwConfig, type ServiceKey } from './otw-config';
+import { reviewQuote } from './service-economics';
+import { quoteService, type ServiceQuoteInput } from './service-quote';
+
+export const ROAD_FACTOR = 1.3;
+type RoadRoute = { serviceMiles: number; repositionMiles: number; drivingMinutes: number };
+const MONTHLY_JOBS: Record<string, number> = { ONCE: 0, WEEKLY: 4.33, MULTIPLE_WEEKLY: 13, DAILY: 22, MONTHLY: 1 };
+
+/** Internal planning figures for a new request. Customers only ever receive the published price. */
+export function estimateBookingOpportunity(input: {
+  straightLineMiles: number; stops: number; frequency: string; customerType: string; serviceType?: ServiceKey;
+  options?: Partial<ServiceQuoteInput>; config?: OtwConfig; roadRoute?: RoadRoute;
 }) {
-  const c = { ...DEFAULT_PROFIT_CONFIG, ...input.config };
-  const extra = input.directExpenseCents ?? 0;
-  if ([input.serviceMiles,input.repositionMiles,input.minutes,extra,...Object.values(c)].some(v => !Number.isFinite(v) || v < 0) || c.processingRate + c.targetMargin >= 1) throw new Error('Invalid profit inputs');
-  const totalMiles = input.serviceMiles + input.repositionMiles;
-  const vehicleCents = Math.ceil(totalMiles * c.vehicleCentsPerMile);
-  const laborCents = Math.ceil(input.minutes * c.laborCentsPerHour / 60);
-  const operatingCents = vehicleCents + laborCents + c.adminCents + extra;
-  let priceCents = Math.ceil(Math.max(c.minimumCents, (operatingCents + c.processingFixedCents + 1)/(1-c.processingRate-c.targetMargin)));
-  const processing = (price: number) => Math.ceil(price*c.processingRate + c.processingFixedCents);
-  while (priceCents - operatingCents - processing(priceCents) < priceCents*c.targetMargin) priceCents++;
-  const processingCents = processing(priceCents);
-  const profitCents = priceCents - operatingCents - processingCents;
-  return { version: 1, totalMiles, serviceMiles: input.serviceMiles, repositionMiles: input.repositionMiles, minutes: input.minutes, vehicleCents, laborCents, adminCents:c.adminCents, directExpenseCents:extra, operatingCents, processingCents, priceCents, profitCents, margin:profitCents/priceCents, config:c };
-}
-export function estimateBookingOpportunity(input: { straightLineMiles: number; stops: number; frequency: string; customerType: string; roadRoute?: {serviceMiles:number;repositionMiles:number;minutes:number} }) {
-  // Planning only: road distance and deadhead must be replaced with verified routing before fulfillment.
-  const serviceMiles = Math.max(0.1,input.straightLineMiles)*1.3;
-  const repositionMiles = serviceMiles;
-  const minutes = Math.ceil((serviceMiles+repositionMiles)*3 + 10 + input.stops*5);
-  const quote = calculateProfitQuote(input.roadRoute ?? {serviceMiles,repositionMiles,minutes});
-  const counts: Record<string,number> = {ONCE:0,WEEKLY:4.33,MULTIPLE_WEEKLY:13,DAILY:22,MONTHLY:1};
-  const monthlyJobs = counts[input.frequency] ?? 0;
-  return { ...quote, verified:Boolean(input.roadRoute), distanceMethod:input.roadRoute?'HERE_ROAD_ROUTE':'STRAIGHT_LINE_PLANNING_MULTIPLIER', monthlyJobs, potentialMonthlyRevenueCents:Math.round(monthlyJobs*quote.priceCents), potentialMonthlyProfitCents:Math.round(monthlyJobs*quote.profitCents), membershipReview: monthlyJobs*quote.priceCents >= (input.customerType==='BUSINESS'?69900:9900), consolidationReview:monthlyJobs>=4 };
+  const config = input.config ?? DEFAULT_OTW_CONFIG;
+  const serviceMiles = input.roadRoute?.serviceMiles ?? Math.max(0.1, input.straightLineMiles) * ROAD_FACTOR;
+  const service: ServiceQuoteInput = {
+    serviceAt: new Date(), ...input.options, serviceType: input.serviceType ?? 'FOOD', serviceMiles, extraStops: Math.max(0, input.stops - 2),
+  };
+  const published = quoteService(config, service);
+  const review = reviewQuote(config, service, published.totalCents, input.roadRoute
+    ? { route: { drivingMiles: serviceMiles + input.roadRoute.repositionMiles, drivingMinutes: input.roadRoute.drivingMinutes } } : {});
+  const result = review.atRecommended;
+  const monthlyJobs = MONTHLY_JOBS[input.frequency] ?? 0;
+  const monthly = monthlyJobs * result.priceCents;
+  return {
+    version: 2, serviceMiles, publishedCents: published.totalCents, lines: published.lines, floorCents: review.floorCents,
+    priceCents: result.priceCents, profitCents: result.contributionCents, margin: result.margin, costs: review.cost, processingCents: result.processingCents,
+    reasons: review.reasons, verified: Boolean(input.roadRoute), distanceMethod: input.roadRoute ? 'HERE_ROAD_ROUTE' : 'STRAIGHT_LINE_PLANNING_MULTIPLIER',
+    monthlyJobs, potentialMonthlyRevenueCents: Math.round(monthly), potentialMonthlyProfitCents: Math.round(monthlyJobs * result.contributionCents),
+    membershipReview: monthly >= (input.customerType === 'BUSINESS' ? config.routes.STARTER.priceCents : config.plans.BASIC.priceCents),
+    consolidationReview: monthlyJobs >= 4,
+  };
 }

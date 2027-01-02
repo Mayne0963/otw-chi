@@ -1,6 +1,8 @@
 import { prismaTransactionErrorCode } from './prisma-transaction-error';
 import { Prisma, ServiceMilesTransactionType, MembershipStatus } from '@prisma/client';
 import { getPrisma } from '@/lib/db';
+import { issueMembershipCredits } from './mayne-credits';
+import { CREDIT_MODEL, getOtwConfig, type PlanKey } from './otw-config';
 import { calculateMonthlyMilesRollover, UNLIMITED_SERVICE_MILES } from './membership-miles';
 
 interface ActivationParams {
@@ -17,6 +19,8 @@ interface ActivationParams {
     rolloverCapMiles: number;
   };
   invoiceId: string;
+  subscriptionMetadata?: Record<string, string> | null;
+  amountPaidCents?: number;
 }
 
 export async function activateMembershipAtomically(params: ActivationParams) {
@@ -108,6 +112,24 @@ export async function activateMembershipInTransaction(
 
   if (alreadyProcessed) {
     return { status: 'ALREADY_PROCESSED', membership };
+  }
+
+  // Only subscriptions sold as $3 credit carry this marker. Earlier memberships keep their mileage terms.
+  const sold = params.subscriptionMetadata;
+  if (sold?.creditModel === CREDIT_MODEL) {
+    if (params.amountPaidCents === undefined) throw new Error('Missing membership payment amount');
+    const key = planRecord.name.replace('OTW ', '').toUpperCase() as PlanKey;
+    const { config } = await getOtwConfig(tx);
+    const current = Object.hasOwn(config.plans, key) ? config.plans[key] : null;
+    if (!current) throw new Error('Unknown credit membership');
+    // A customer keeps the amount they signed up for unless they change plans.
+    const promised = sold.planName === planRecord.name ? Number(sold.creditCents) : NaN;
+    const valueCents = Number.isSafeInteger(promised) && promised > 0 ? promised : current.creditsCents;
+    await tx.serviceMilesLedger.create({
+      data: { walletId: wallet.id, amount: 0, transactionType: ServiceMilesTransactionType.ROLL_IN, idempotencyKey: rollInKey, externalRef: rollInKey, description: `${rollInKey} credit membership` },
+    });
+    await issueMembershipCredits(tx, { userId, invoiceId, valueCents, collectedCents: params.amountPaidCents, config });
+    return { status: 'SUCCESS', membership, milesAdded: 0 };
   }
 
   const currentBalance = wallet.balanceMiles;

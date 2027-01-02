@@ -1,4 +1,5 @@
-import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
+import { consumerPlansFor, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
+import { getOtwConfig } from '@/lib/otw-config';
 import { getPrisma } from '@/lib/db';
 import { getStripe } from '@/lib/stripe';
 
@@ -8,7 +9,8 @@ export async function resolveCheckoutPlan(input: { plan?: string; planId?: strin
     select: { id: true, name: true, stripePriceId: true },
   });
   const fallback = consumerPriceIdsFromEnv();
-  const catalog = consumerPlans.map(plan => {
+  const { config } = await getOtwConfig(getPrisma());
+  const catalog = consumerPlansFor(config).map(plan => {
     const record = records.find(row => row.name === plan.name);
     return { ...plan, id: record?.id, priceId: record?.stripePriceId ?? fallback[plan.code] };
   });

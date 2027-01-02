@@ -627,6 +627,7 @@ async function applyEvent(
       if (context.status === 'CANCELED' || !(await canApplySubscription(context.userId, subscription))) return;
       await activateMembershipInTransaction(prisma, {
         ...context, planRecord: context.planRecord, invoiceId, subscriptionId,
+        subscriptionMetadata: subscription.metadata, amountPaidCents: session.amount_total ?? undefined,
       });
     } else if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
       if (!prepared.subscription) throw new Error('Missing subscription');
@@ -653,6 +654,7 @@ async function applyEvent(
           && context.status !== 'CANCELED' && await canApplySubscription(context.userId, subscription)) {
         await activateMembershipInTransaction(prisma, {
           ...context, planRecord: context.planRecord, subscriptionId, invoiceId: invoice.id,
+          subscriptionMetadata: subscription.metadata, amountPaidCents: invoice.amount_paid,
         });
       }
       if (invoice.amount_paid > 0) {

@@ -20,6 +20,8 @@ import {
 } from '@/lib/membership';
 import { getMembershipPlanPerks, resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
 import { getProfitRoadRoute } from '@/lib/otw-profit-routing';
+import { getOtwConfig } from '@/lib/otw-config';
+import { URGENCY } from '@/lib/service-quote';
 import { qualifyRevenueLead } from '@/lib/otw-revenue-engine';
 import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
 import { calculatePriceBreakdownCents } from '@/lib/pricing';
@@ -70,6 +72,11 @@ const requestSchema = z.object({
   intermediateStops: z.array(routeStopSchema).optional(),
   serviceType: z.enum(['FOOD', 'STORE', 'FRAGILE', 'CONCIERGE', 'RIDE']),
   notes: z.string().max(4000).optional(),
+  urgency: z.enum(URGENCY).optional(),
+  shoppingMinutes: z.number().int().min(0).max(480).optional(),
+  specialHandling: z.boolean().optional(),
+  returnOrExchange: z.boolean().optional(),
+  dedicatedHours: z.number().min(1).max(12).optional(),
   customerType: z.enum(['PERSONAL', 'BUSINESS']).optional(),
   frequency: z.enum(['ONCE', 'WEEKLY', 'MULTIPLE_WEEKLY', 'DAILY', 'MONTHLY']).optional(),
   businessName: z.string().trim().max(160).optional(),
@@ -121,9 +128,22 @@ export async function POST(req: Request) {
     const program = restrictedDeliveryProgram(data.serviceType, data.otwTrueBenefitType);
     const programActive = deliveryProgramActive(data.serviceType, data.otwTrueBenefitType);
 
+    const active = await getOtwConfig(prisma);
+    const { config } = active;
+    if (!config.availability.acceptingRequests) {
+      return NextResponse.json({ error: 'OTW is not taking new requests right now. Please contact us.' }, { status: 503 });
+    }
+    const urgency = data.urgency ?? 'SCHEDULED';
+    if (urgency !== 'SCHEDULED' && !config.availability.acceptingUrgent) {
+      return NextResponse.json({ error: 'Urgent service is not available right now. Choose Scheduled or contact us.' }, { status: 409 });
+    }
+    // Extras always need a confirmed quote, so they never enter automatic booking.
+    const needsQuote = urgency !== 'SCHEDULED' || Boolean(data.shoppingMinutes || data.specialHandling || data.returnOrExchange) ||
+      (Boolean(data.intermediateStops?.length) && !getMembershipPlanPerks((await getActiveSubscriptionUncached(user.id))?.plan).canUseMultiStop);
+
     // Capture demand separately from operational orders. Never create a delivery,
     // payment intent, wallet debit or dispatch job in lead-only mode.
-    if (!deliveryOperationsActive() || !programActive) {
+    if (!deliveryOperationsActive() || !programActive || needsQuote) {
       if (data.isScheduled && (!data.scheduledFor || Date.parse(data.scheduledFor) <= Date.now())) {
         return NextResponse.json({ error: 'Choose a future service date and time.' }, { status: 400 });
       }
@@ -136,6 +156,8 @@ export async function POST(req: Request) {
       if (!points.every(p => typeof p.lat === 'number' && typeof p.lng === 'number' && Math.abs(p.lat)<=90 && Math.abs(p.lng)<=180)) {
         return NextResponse.json({error:'Valid route coordinates required'}, {status:400});
       }
+      const extras = { urgency, shoppingMinutes: data.shoppingMinutes, specialHandling: data.specialHandling, returnOrExchange: data.returnOrExchange,
+        dedicatedHours: data.dedicatedHours, serviceAt: data.scheduledFor ? new Date(data.scheduledFor) : new Date() };
       const routeMiles = calculateRequestRouteMiles(points.map(p => ({lat:Number(p.lat),lng:Number(p.lng)})));
       const lat=Number(process.env.OTW_DISPATCH_BASE_LAT ?? NaN);
       const lng=Number(process.env.OTW_DISPATCH_BASE_LNG ?? NaN);
@@ -143,12 +165,11 @@ export async function POST(req: Request) {
       const roadRoute=!program && key && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=90 && Math.abs(lng)<=180
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
-      const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
-      const websitePriceCents = opportunity
-        ? calculatePriceBreakdownCents({ miles: opportunity.serviceMiles, serviceType: data.serviceType }).totalCents : null;
+      const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute,config,serviceType:data.serviceType,options:extras});
+      const websitePriceCents = opportunity?.publishedCents ?? null;
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
-      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
+      const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? '',urgency,data.shoppingMinutes ?? 0,Boolean(data.specialHandling),Boolean(data.returnOrExchange),data.dedicatedHours ?? 0])).digest('hex');
       const lead = await prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))::text`;
         const existing = await tx.otwLead.findFirst({
@@ -176,6 +197,12 @@ export async function POST(req: Request) {
             otwTrueBenefitType: data.otwTrueBenefitType ?? null,
             estimatedMiles: opportunity?.serviceMiles ?? null,
             websitePriceCents,
+            configVersion: active.version,
+            urgency,
+            shoppingMinutes: data.shoppingMinutes ?? 0,
+            specialHandling: Boolean(data.specialHandling),
+            returnOrExchange: Boolean(data.returnOrExchange),
+            dedicatedHours: urgency === 'DEDICATED' ? data.dedicatedHours ?? 1 : null,
             profitEstimate: opportunity,
             revenueQualification: opportunity ? qualifyRevenueLead({customerType:data.customerType ?? 'PERSONAL',frequency:data.frequency ?? 'ONCE',opportunity}) : null,
             estimateVerified: opportunity?.verified ?? false,
@@ -213,14 +240,6 @@ export async function POST(req: Request) {
     const activeSubscription = await getActiveSubscriptionUncached(user.id);
     const planCode = getPlanCodeFromSubscription(activeSubscription);
     const benefits = getMembershipBenefits(planCode);
-    const planPerks = getMembershipPlanPerks(activeSubscription?.plan);
-    if (requestedStops.length > 0 && !planPerks.canUseMultiStop) {
-      return NextResponse.json(
-        { error: 'Multi-stop requests require an active OTW Elite or higher membership.' },
-        { status: 403 },
-      );
-    }
-
     let destination = data.dropoff;
     if (data.otwTrueBenefitType === 'FOOD_JOB_SITE') {
       const jobSiteBusiness = otwTrueEntitlement?.jobSiteBusiness;
@@ -283,6 +302,7 @@ export async function POST(req: Request) {
       serviceType: data.serviceType,
       discount: benefits.discount,
       waiveServiceFee: benefits.waiveServiceFee,
+      services: config.services,
     });
 
     if (hasActivePlan) {

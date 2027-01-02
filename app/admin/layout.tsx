@@ -50,7 +50,7 @@ export default async function AdminLayout({
         <DashboardHeader />
         <main className="flex-1 overflow-y-auto p-4 pb-24 sm:p-6 sm:pb-24 md:p-8 md:pb-8">
           {envIssues.length > 0 && (
-            <div className="mb-4 rounded-lg border border-amber-200/30 bg-amber-200/10 px-4 py-3 text-sm text-amber-50">
+            <div className="mb-4 rounded-lg border border-amber-200/30 bg-amber-200/10 px-4 py-3 text-sm text-foreground">
               Missing env vars: {envIssues.join(", ")}. Add them in Vercel to enable all admin tools.
             </div>
           )}

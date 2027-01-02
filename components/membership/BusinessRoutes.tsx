@@ -1,39 +1,35 @@
-import Link from 'next/link';
 import { Check } from 'lucide-react';
-import OtwCard from '@/components/ui/otw/OtwCard';
-import { BUSINESS_ROUTE_RATE, businessRoutes } from '@/lib/business-routes';
+import { businessRoutesFor } from '@/lib/business-routes';
+import type { OtwConfig } from '@/lib/otw-config';
+import { formatCents } from '@/lib/service-quote';
 
-export default function BusinessRoutes() {
+export default function BusinessRoutes({ config }: { config: OtwConfig }) {
+  const terms = config.routeTerms;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-white/70">
-        Scheduled pickups and deliveries for your business, from {BUSINESS_ROUTE_RATE.hourly} an hour with
-        a {BUSINESS_ROUTE_RATE.minimumHours}-hour minimum. OTW confirms your stops, schedule and final price before service starts.
+      <p className="text-sm text-muted-foreground">
+        Scheduled pickups and deliveries for your business at {formatCents(terms.hourlyCents)} an hour, {terms.hoursPerVisit} hours minimum a visit.
+        Prices use an average month of 4⅓ weeks. OTW confirms your stops, schedule and price in writing first, and sends one invoice a month.
       </p>
-      <div className="grid gap-6 md:grid-cols-3">
-        {businessRoutes.map(route => (
-          <OtwCard key={route.id} className="flex flex-col">
-            <div className="flex flex-1 flex-col p-6">
-              <h3 className="text-2xl font-semibold text-white">{route.name}</h3>
-              <p className="mt-1 text-lg text-white/70">{route.price}</p>
-              <ul className="mb-8 mt-4 flex-1 space-y-3">
-                {route.features.map(feature => (
-                  <li key={feature} className="flex items-start gap-2 text-sm">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-otwGold" />
-                    <span className="text-white/80">{feature}</span>
-                  </li>
-                ))}
-              </ul>
-              <Link
-                href="/pricing#business-route"
-                className="inline-flex h-11 items-center justify-center rounded-md bg-otwGold px-5 text-sm font-semibold text-black hover:bg-otwGold/90"
-              >
-                Request a Route
-              </Link>
-            </div>
-          </OtwCard>
+      <div className="grid gap-4 md:grid-cols-3">
+        {businessRoutesFor(config).map(route => (
+          <section key={route.id} className="flex flex-col rounded-2xl border border-border/70 bg-card/90 p-5">
+            <h3 className="text-xl font-semibold">{route.name}</h3>
+            <p className="mt-1 text-lg">{route.price}</p>
+            <ul className="mb-6 mt-4 flex-1 space-y-2.5">
+              {route.features.map(feature => (
+                <li key={feature} className="flex items-start gap-2 text-sm">
+                  <Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-otwGold" /><span>{feature}</span>
+                </li>
+              ))}
+            </ul>
+            <a href={`/pricing?route=${route.key.toLowerCase()}#business-route`} className="inline-flex min-h-11 items-center justify-center rounded-md bg-otwGold px-4 py-2 text-center text-sm font-semibold text-black hover:bg-otwGold/90">
+              Request a business quote<span className="sr-only"> for the {route.name}</span>
+            </a>
+          </section>
         ))}
       </div>
+      <p className="text-sm text-muted-foreground">Different needs? Choose “Custom route” in the quote form. Business Mayne Miles are route miles and never turn into personal credit.</p>
     </div>
   );
 }
