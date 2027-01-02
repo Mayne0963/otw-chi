@@ -10,7 +10,7 @@ import { createCustomerPortal } from '@/app/actions/billing';
 import { getPrisma } from '@/lib/db';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
 import BusinessMembershipProfileForm from '@/components/membership/BusinessMembershipProfileForm';
-import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
+import BusinessRoutes from '@/components/membership/BusinessRoutes';
 import { BillingSync } from '@/app/(dashboard)/billing/BillingSync';
 import {
   addOtwTrueEmployeeAction,
@@ -129,39 +129,6 @@ export default async function MembershipManagePage({
         orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
       })
     : [];
-
-  const businessPlans = [
-    {
-      id: planMap.get('OTW BUSINESS CORE')?.id ?? null,
-      name: 'OTW BUSINESS CORE',
-      price: '$699 / month',
-      features: ['Up to 5 users', 'Monthly invoice'],
-    },
-    {
-      id: planMap.get('OTW BUSINESS PRO')?.id ?? null,
-      name: 'OTW BUSINESS PRO',
-      price: '$1,199 / month',
-      features: ['Up to 15 users', 'Dedicated rep'],
-    },
-    {
-      id: planMap.get('OTW TRUE')?.id ?? null,
-      name: 'OTW TRUE',
-      price: 'Starting at $1,499 / month',
-      features: [
-        'Add and remove employees under one membership',
-        'Each employee gets a free OTW BASIC home-delivery membership',
-        'Free food delivery to the job site for all employees',
-        '2 free rides to/from work per employee each year',
-        '2 free roadside assists to/from work per employee each year',
-      ],
-    },
-    {
-      id: planMap.get('OTW ENTERPRISE')?.id ?? null,
-      name: 'OTW ENTERPRISE',
-      price: 'Custom',
-      features: ['SLA contracts', 'Guaranteed response times', 'Multi-location support'],
-    },
-  ];
 
   return (
     <OtwPageShell>
@@ -374,17 +341,10 @@ export default async function MembershipManagePage({
           </div>
 
           <Card className="p-5 sm:p-6">
-            <div className="text-xl font-bold">Business plans</div>
-            <div className="text-sm opacity-70 mt-1">Invoice billing with reliability-first dispatch.</div>
+            <div className="text-xl font-bold">Business Routes</div>
+            <div className="text-sm opacity-70 mt-1">Scheduled pickups and deliveries, billed monthly.</div>
             <div className="mt-6">
-              <BusinessPlansGrid
-                plans={businessPlans}
-                requesterDefaults={{
-                  fullName: user.name ?? null,
-                  email: user.email ?? null,
-                  phone: customerProfilePhone,
-                }}
-              />
+              <BusinessRoutes />
             </div>
           </Card>
         </div>

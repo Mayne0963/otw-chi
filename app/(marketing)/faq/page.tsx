@@ -38,9 +38,9 @@ const faqs: Faq[] = [
   },
   {
     q: 'How is pricing set?',
-    a: 'Every delivery is quoted clearly before dispatch. You confirm the delivery fee first, so there are no surprises.',
+    a: 'The price is a start fee plus a rate for each mile from pickup to dropoff, with a minimum. OTW confirms your final price before dispatch. Current rates are on the Delivery Options page.',
     plain:
-      'Every delivery is quoted clearly before dispatch. You confirm the delivery fee first, so there are no surprises.',
+      'The price is a start fee plus a rate for each mile from pickup to dropoff, with a minimum. OTW confirms your final price before dispatch. Current rates are on the Delivery Options page.',
   },
   {
     q: 'Does OTW place or pay for my order?',

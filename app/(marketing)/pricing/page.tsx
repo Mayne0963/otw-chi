@@ -1,11 +1,11 @@
 import { consumerPlans, consumerPriceIdsFromEnv } from '@/lib/consumer-plans';
 import Link from 'next/link';
 import PlanCheckoutButton from '@/components/membership/PlanCheckoutButton';
-import BusinessPlansGrid from '@/components/membership/BusinessPlansGrid';
+import BusinessRoutes from '@/components/membership/BusinessRoutes';
 import OtwCard from '@/components/ui/otw/OtwCard';
 import { Check } from 'lucide-react';
-import { getCurrentUser } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
+import { getPriceTable } from '@/lib/pricing';
 import { stagingMembershipCheckoutAvailable } from '@/lib/staging-membership';
 import OtwLeadCaptureCard from '@/components/analytics/OtwLeadCaptureCard';
 import type { Metadata } from 'next';
@@ -19,18 +19,18 @@ export const metadata: Metadata = {
 
 export const dynamic = 'force-dynamic';
 
+const dollars = (cents: number) => '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0);
+
 export default async function PricingPage() {
+  const table = getPriceTable();
+  const oneTimePrices = [
+    { name: 'Food pickup', price: table.FOOD },
+    { name: 'Store pickup or courier', price: table.STORE },
+    { name: 'Fragile delivery', price: table.FRAGILE },
+    { name: 'Concierge errand', price: table.CONCIERGE },
+  ];
+  const lowest = Math.min(...oneTimePrices.map(({ price }) => price.minimum));
   const prisma = getPrisma();
-  const user = await getCurrentUser();
-  const customerProfile = user
-    ? await prisma.customerProfile.findUnique({
-        where: { userId: user.id },
-        select: { phone: true },
-      }).catch(() => {
-        console.warn('Pricing customer profile unavailable');
-        return null;
-      })
-    : null;
   const consumerPriceIds = consumerPriceIdsFromEnv();
 
   const planNames = [
@@ -39,10 +39,6 @@ export default async function PricingPage() {
     'OTW PRO',
     'OTW ELITE',
     'OTW BLACK',
-    'OTW BUSINESS CORE',
-    'OTW BUSINESS PRO',
-    'OTW TRUE',
-    'OTW ENTERPRISE',
   ];
   const planRecords = await prisma.membershipPlan.findMany({
     where: { name: { in: planNames } },
@@ -57,39 +53,6 @@ export default async function PricingPage() {
     process.env.OTW_MEMBERSHIP_SALES_ACTIVE === 'true' &&
     stagingMembershipCheckoutAvailable() &&
     Boolean(process.env.STRIPE_SECRET_KEY && process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
-
-  const businessPlans = [
-    {
-      id: planMap.get('OTW BUSINESS CORE')?.id ?? null,
-      name: 'OTW BUSINESS CORE',
-      price: '$699 / month',
-      features: ['Offices', 'Realtors', 'Clinics', 'Auto dealers'],
-    },
-    {
-      id: planMap.get('OTW BUSINESS PRO')?.id ?? null,
-      name: 'OTW BUSINESS PRO',
-      price: '$1,199 / month',
-      features: ['Priority dispatch', 'Dedicated rep', 'Custom rules'],
-    },
-    {
-      id: planMap.get('OTW TRUE')?.id ?? null,
-      name: 'OTW TRUE',
-      price: 'Starting at $1,499 / month',
-      features: [
-        'Add/remove employees under one membership',
-        'Free OTW BASIC home deliveries for all added employees',
-        'Free job-site food delivery for employees',
-        '2 free rides to/from work per employee each year',
-        '2 free roadside assists to/from work per employee each year',
-      ],
-    },
-    {
-      id: planMap.get('OTW ENTERPRISE')?.id ?? null,
-      name: 'OTW ENTERPRISE',
-      price: 'Custom',
-      features: ['Guaranteed response times', 'White-label potential', 'Multi-location support'],
-    },
-  ];
 
   function renderConsumerCards() {
     return (
@@ -138,7 +101,7 @@ export default async function PricingPage() {
     <div className="space-y-8">
       <div className="text-center space-y-2">
         <h1 className="text-4xl font-bold">Delivery Options</h1>
-        <p className="text-white/70">Request one delivery when you need it, or use memberships for recurring support.</p>
+        <p className="text-white/70">Request one delivery when you need it, or set up a scheduled route for your business.</p>
         <div className="pt-1">
           <Link
             href="/pricing/compare"
@@ -158,10 +121,20 @@ export default async function PricingPage() {
         <div className="grid gap-5 p-6 md:grid-cols-[1fr_auto] md:items-center">
           <div>
             <h2 className="text-2xl font-semibold text-white">One-Time Delivery</h2>
-            <p className="mt-1 text-lg font-semibold text-otwGold">Starting at $9.99</p>
-            <p className="mt-2 text-sm text-white/75">
-              For food pickup, catering handoff, store pickup, fragile delivery, or local business dispatch.
-              Submit the pickup, dropoff, timing, and notes, and we&apos;ll confirm the final delivery fee before dispatch.
+            <p className="mt-1 text-lg font-semibold text-otwGold">Starting at {dollars(lowest)}</p>
+            <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+              {oneTimePrices.map(({ name, price }) => (
+                <div key={name}>
+                  <dt className="font-semibold text-white">{name}</dt>
+                  <dd className="text-white/75">
+                    {dollars(price.base + price.serviceFee)} + {dollars(price.perMile)} a mile, {dollars(price.minimum)} minimum
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-sm text-white/75">
+              Miles are counted from pickup to dropoff. Extra stops or long waits can add to the price.
+              Send your request and OTW will confirm your final price before dispatch.
             </p>
           </div>
           <Link
@@ -174,21 +147,26 @@ export default async function PricingPage() {
       </OtwCard>
 
       <div className="space-y-4">
-        <h2 className="text-2xl font-semibold">Memberships for recurring customers</h2>
-        {renderConsumerCards()}
+        <h2 className="text-2xl font-semibold">Business Routes</h2>
+        <BusinessRoutes />
+        <div id="business-route" className="mx-auto max-w-3xl scroll-mt-28 pt-2">
+          <OtwLeadCaptureCard
+            title="Request a Business Route"
+            subtitle="Tell us your stops, the days you need and who handles your deliveries now."
+            interestType="BUSINESS_ACCOUNT"
+            ctaLabel="Request a Route"
+            compact
+          />
+        </div>
       </div>
 
       <div className="space-y-4">
-        <h2 className="text-2xl font-semibold">Business</h2>
-        <BusinessPlansGrid
-          plans={businessPlans}
-          invoiceRequestsAvailable={planRecords !== null}
-          requesterDefaults={{
-            fullName: user?.name ?? null,
-            email: user?.email ?? null,
-            phone: customerProfile?.phone ?? null,
-          }}
-        />
+        <h2 className="text-2xl font-semibold">Memberships for recurring customers</h2>
+        <p className="text-sm text-white/70">
+          Planned monthly Mayne Miles are shown on each plan. Each delivery uses its miles plus a start charge: 4 for
+          food or store pickup, 6 for fragile items and 7 for concierge. An 8-mile food delivery uses 12 Mayne Miles.
+        </p>
+        {renderConsumerCards()}
       </div>
 
       <div className="max-w-3xl mx-auto pt-2">

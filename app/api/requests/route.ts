@@ -144,6 +144,8 @@ export async function POST(req: Request) {
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
       const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute});
+      const websitePriceCents = opportunity
+        ? calculatePriceBreakdownCents({ miles: opportunity.serviceMiles, serviceType: data.serviceType }).totalCents : null;
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
       const fingerprint = createHash('sha256').update(JSON.stringify([user.id,data.serviceType,data.otwTrueBenefitType ?? null,data.pickup.trim(),data.dropoff.trim(),(data.intermediateStops ?? []).map(s=>s.address.trim()),data.scheduledFor ?? null,data.customerType ?? 'PERSONAL',data.frequency ?? 'ONCE',data.businessName ?? '',data.notes ?? '',data.pickupInstructions ?? '',data.dropoffInstructions ?? ''])).digest('hex');
@@ -173,6 +175,7 @@ export async function POST(req: Request) {
             deliveryProgram: program,
             otwTrueBenefitType: data.otwTrueBenefitType ?? null,
             estimatedMiles: opportunity?.serviceMiles ?? null,
+            websitePriceCents,
             profitEstimate: opportunity,
             revenueQualification: opportunity ? qualifyRevenueLead({customerType:data.customerType ?? 'PERSONAL',frequency:data.frequency ?? 'ONCE',opportunity}) : null,
             estimateVerified: opportunity?.verified ?? false,
@@ -189,7 +192,7 @@ export async function POST(req: Request) {
       });
       });
       await afterResponse(() => deliverLeadNotifications(lead.id));
-      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: opportunity?.priceCents ?? null, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
+      return NextResponse.json({ id: lead.id, leadOnly: true, estimatedPriceCents: websitePriceCents, paymentRequired: false, deliveryPaymentRequired: false }, { status: 201 });
     }
 
     const key=z.string().uuid().safeParse(req.headers.get('idempotency-key'));
