@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { changeCredits, createQuote, reviewExtend, saveConfig, updateAdvance, updateQuote } from '@/app/admin/otw/actions';
+import { changeCredits, createQuote, addRoute, reviewExtend, saveConfig, updateAdvance, updateQuote, updateRoute } from '@/app/admin/otw/actions';
 import { POST as estimate } from '@/app/api/otw/estimate/quote/route';
 import { DEFAULT_OTW_CONFIG, getOtwConfig, type OtwConfig } from '@/lib/otw-config';
 import { config } from './fixtures/otw-config';
 import { db } from './postgres';
 
-const user = vi.hoisted(() => ({ current: null as { id: string; role: string } | null }));
+const user = vi.hoisted(() => ({ current: null as { id: string; role: string; email?: string } | null }));
 vi.mock('@/lib/db', async () => ({ getPrisma: () => db }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/auth/roles', () => ({
@@ -18,7 +18,7 @@ vi.mock('@/lib/auth/roles', () => ({
   },
 }));
 
-beforeEach(async () => { user.current = { id: 'admin-fixture', role: 'ADMIN' }; await db.otwConfigVersion.deleteMany(); });
+beforeEach(async () => { vi.stubEnv('OTW_OWNER_EMAILS', 'owner@example.invalid'); user.current = { id: 'admin-fixture', role: 'ADMIN', email: 'owner@example.invalid' }; await db.otwConfigVersion.deleteMany(); });
 afterEach(async () => { vi.unstubAllEnvs(); await db.otwConfigVersion.deleteMany(); });
 afterAll(() => db.$disconnect());
 
@@ -32,8 +32,13 @@ const trip = { points: [{ lat: 41.0793, lng: -85.1394 }, { lat: 41.1306, lng: -8
 it('every admin action refuses customers and signed-out visitors', async () => {
   for (const current of [null, { id: 'customer', role: 'CUSTOMER' }, { id: 'driver', role: 'DRIVER' }]) {
     user.current = current;
-    for (const action of [saveConfig, createQuote, updateQuote, changeCredits, reviewExtend, updateAdvance]) await expect(action({}, form({ step: 'paid' }))).rejects.toThrow(/Unauthorized|Forbidden/);
+    for (const action of [saveConfig, createQuote, updateQuote, changeCredits, reviewExtend, updateAdvance, addRoute, updateRoute]) await expect(action({}, form({ step: 'paid' }))).rejects.toThrow(/Unauthorized|Forbidden/);
   }
+  // An administrator who is not the owner cannot change prices or approve Extend, and no list means no owner.
+  user.current = { id: 'helper', role: 'ADMIN', email: 'helper@example.invalid' };
+  for (const action of [saveConfig, reviewExtend]) expect(await action({}, form({}))).toMatchObject({ error: expect.stringContaining('owner') });
+  vi.stubEnv('OTW_OWNER_EMAILS', ''); user.current.email = '';
+  expect(await saveConfig({}, form({}))).toMatchObject({ error: expect.stringContaining('owner') });
 });
 
 it('a saved price change is versioned, audited and used by the public estimate', async () => {
@@ -47,7 +52,7 @@ it('a saved price change is versioned, audited and used by the public estimate',
   expect(await saveConfig({}, configForm(DEFAULT_OTW_CONFIG, 0))).toMatchObject({ error: expect.stringContaining('newer version') });
   next.costs.minimumMargin = 5;
   expect(await saveConfig({}, configForm(next, 1))).toMatchObject({ error: expect.any(String) });
-  next.costs.minimumMargin = 0.2; next.availability.acceptingUrgent = false;
+  next.costs.minimumMargin = 0.25; next.availability.acceptingUrgent = false;
   await saveConfig({}, configForm(next, 1));
   expect((await ask({ ...trip, urgency: 'RESCUE' })).status).toBe(409);
   expect(await db.otwAuditEvent.count({ where: { action: 'CONFIG_CHANGED', actorId: 'admin-fixture' } })).toBeGreaterThanOrEqual(2);
@@ -56,7 +61,8 @@ it('a saved price change is versioned, audited and used by the public estimate',
 it('the public estimate never reveals costs and rejects manipulated input', async () => {
   const { status, body } = await ask({ ...trip, urgency: 'RESCUE' });
   expect(status).toBe(200);
-  expect(Object.keys(body).sort()).toEqual(['lines', 'priceVersion', 'roadDistance', 'serviceMiles', 'totalCents']);
+  expect(Object.keys(body).sort()).toEqual(['lines', 'mayBeHigher', 'priceVersion', 'roadDistance', 'serviceMiles', 'totalCents']);
+  expect(await ask({ ...trip, points: [trip.points[0], { lat: 39.7684, lng: -86.1581 }] })).toMatchObject({ status: 422, body: { outsideServiceArea: true } });
   for (const change of [{ points: [trip.points[0]] }, { shoppingMinutes: -5 }, { urgency: 'FREE' }, { totalCents: 1 }, { dedicatedHours: -2 }, { points: [{ lat: 999, lng: 0 }, trip.points[1]] }, { serviceType: 'RIDE' }]) {
     expect((await ask({ ...trip, ...change })).status, JSON.stringify(change)).toBe(400);
   }
@@ -65,13 +71,14 @@ it('the public estimate never reveals costs and rejects manipulated input', asyn
 it('creates a quote from the admin form in Fort Wayne time and validates money', async () => {
   await db.otwConfigVersion.create({ data: { version: 1, config, reason: 'Fixture', createdById: 'admin-fixture' } });
   const lead = await db.otwLead.create({ data: { interestType: 'SERVICE_REQUEST', metadata: { websitePriceCents: 3500 } } });
-  const values = { leadId: lead.id, serviceType: 'FOOD', serviceMiles: '8', serviceAt: '2027-03-10T12:00', urgency: 'SCHEDULED', price: '35.00' };
+  const values = { leadId: lead.id, serviceType: 'FOOD', serviceMiles: '8', serviceAt: '2027-03-10T12:00', urgency: 'SCHEDULED', price: '35.00', drivingMiles: '10', drivingMinutes: '20' };
   expect(await createQuote({}, form({ ...values, price: '35.005' }))).toMatchObject({ error: expect.stringContaining('dollars') });
-  expect(await createQuote({}, form({ ...values, drivingMiles: '16' }))).toMatchObject({ error: expect.stringContaining('both') });
+  expect(await createQuote({}, form({ ...values, drivingMinutes: '' }))).toMatchObject({ error: expect.stringContaining('both') });
   expect(await createQuote({}, form({ ...values, price: '19' }))).toMatchObject({ error: expect.stringContaining('below the floor') });
+  expect(await createQuote({}, form({ ...values, drivingMiles: '', drivingMinutes: '' }))).toMatchObject({ error: expect.stringContaining('there and back') });
   const result = await createQuote({}, form(values));
   expect(result.link).toMatch(/\/quote\/[\w-]{43}$/);
-  expect(await db.serviceQuote.findFirst({ where: { leadId: lead.id } })).toMatchObject({ priceCents: 3500, floorCents: 2028, tokenHash: expect.not.stringContaining(result.link!.slice(-43)) });
+  expect(await db.serviceQuote.findFirst({ where: { leadId: lead.id } })).toMatchObject({ priceCents: 3500, floorCents: 2128, tokenHash: expect.not.stringContaining(result.link!.slice(-43)) });
 });
 
 it('adjusts a balance once per form and needs a real customer', async () => {

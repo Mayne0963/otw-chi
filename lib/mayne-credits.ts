@@ -78,7 +78,7 @@ export async function issueMembershipCredits(tx: Tx, input: {
     { kind: 'PAID', cents: paid, expiresAt: null },
   ].filter(part => part.cents > 0);
   await tx.mayneCreditOperation.create({
-    data: { key, userId: input.userId, type: 'ISSUE', requestedCents: input.valueCents, appliedCents: input.valueCents, reference: input.invoiceId, createdAt: now },
+    data: { key, userId: input.userId, type: 'ISSUE', requestedCents: input.valueCents, appliedCents: input.valueCents, collectedCents: kept, reference: input.invoiceId, createdAt: now },
   });
   for (const part of parts) {
     const lot = await tx.mayneCreditLot.create({
@@ -89,6 +89,7 @@ export async function issueMembershipCredits(tx: Tx, input: {
     });
     await tx.mayneCreditEntry.create({ data: { operationKey: key, lotId: lot.id, amountCents: part.cents, createdAt: now } });
   }
+  await settleReversal(tx, input.invoiceId, 'system');
   return { issuedCents: input.valueCents, replayed: false };
 }
 
@@ -177,22 +178,75 @@ export async function restoreCredits(tx: Tx, input: {
     });
     await tx.mayneCreditEntry.create({ data: { operationKey: key, lotId: lot.id, amountCents: back } });
   }
+  // Credit from a refunded membership must not come back to life through a service refund.
+  const invoices = new Set(order.map(({ lot }) => /^issue:(.+):(?:PAID|PROMO)$/.exec(lot.sourceKey)?.[1]).filter((value): value is string => Boolean(value)));
+  for (const invoiceId of [...invoices].sort()) await settleReversal(tx, invoiceId, input.actorId ?? 'system');
   return { restoredCents: requested };
 }
 
-/** After a refunded or disputed membership payment. Removes what is left of it and reports any part already spent. */
+/**
+ * Brings an issuance in line with the refunds and disputes recorded for its invoice. It removes what is left, records
+ * any part already spent as an exception for a person, and gives credit back if a refund fails or a dispute is won.
+ */
+export async function settleReversal(tx: Tx, invoiceId: string, actorId: string) {
+  const issued = await tx.mayneCreditOperation.findUnique({ where: { key: 'issue:' + invoiceId } });
+  // A refund can arrive before the payment event. The issuance settles it when it is created.
+  if (!issued) return null;
+  await lockCredits(tx, issued.userId);
+  const reversal = await tx.membershipCreditReversal.findUnique({ where: { invoiceId } });
+  if (!reversal) return null;
+  const reversed = Math.min(reversal.paidCents, reversal.refundedCents + reversal.disputedCents);
+  const wanted = Math.round(issued.appliedCents * reversed / reversal.paidCents);
+  const lots = (await tx.mayneCreditLot.findMany({ where: { sourceKey: { startsWith: `issue:${invoiceId}:` } } })).sort((a, b) => a.kind === b.kind ? 0 : a.kind === 'PAID' ? -1 : 1);
+  const steps = await tx.mayneCreditOperation.findMany({ where: { reference: invoiceId, type: { in: ['REVERSE', 'REINSTATE'] } }, include: { entries: true } });
+  const taken = new Map<string, number>();
+  for (const entry of steps.flatMap(step => step.entries)) taken.set(entry.lotId, (taken.get(entry.lotId) ?? 0) - entry.amountCents);
+  let removed = [...taken.values()].reduce((sum, cents) => sum + cents, 0);
+  const key = `reversal:${invoiceId}:${steps.length + 1}`;
+  const reason = reversal.disputedCents ? 'Membership payment disputed' : 'Membership payment refunded';
+  const available = lots.reduce((sum, lot) => sum + lot.remainingCents, 0);
+
+  if (wanted > removed && available > 0) {
+    removed += (await take(tx, { userId: issued.userId, key, type: 'REVERSE', requestedCents: Math.min(wanted - removed, available), reference: invoiceId, reason, actorId, lots })).appliedCents;
+  } else if (wanted < removed) {
+    let back = removed - wanted;
+    await tx.mayneCreditOperation.create({ data: { key, userId: issued.userId, type: 'REINSTATE', requestedCents: back, appliedCents: back, reference: invoiceId, reason: 'Refund failed or dispute resolved', actorId } });
+    for (const lot of lots) {
+      const cents = Math.min(back, taken.get(lot.id) ?? 0);
+      if (cents <= 0) continue;
+      back -= cents;
+      await tx.mayneCreditLot.update({ where: { id: lot.id }, data: { remainingCents: { increment: cents } } });
+      await tx.mayneCreditEntry.create({ data: { operationKey: key, lotId: lot.id, amountCents: cents } });
+    }
+    removed = wanted;
+  }
+  const shortfallCents = wanted - removed;
+  // Later profit checks must see the cash OTW still holds for the credit that is left.
+  await tx.mayneCreditLot.updateMany({
+    where: { sourceKey: { startsWith: `issue:${invoiceId}:` } },
+    data: { issuanceCollectedCents: Math.max(0, (issued.collectedCents ?? 0) - reversed), issuanceValueCents: Math.max(1, issued.appliedCents - wanted) },
+  });
+  if (removed !== reversal.removedCents || shortfallCents !== reversal.shortfallCents) {
+    await tx.membershipCreditReversal.update({ where: { invoiceId }, data: { userId: issued.userId, removedCents: removed, shortfallCents } });
+    await recordAudit(tx, { actorId, action: shortfallCents ? 'CREDIT_REVERSAL_SHORTFALL' : 'CREDIT_REVERSAL_SETTLED', subjectType: 'USER', subjectId: issued.userId, reason,
+      before: { removedCents: reversal.removedCents, shortfallCents: reversal.shortfallCents }, after: { invoiceId, removedCents: removed, shortfallCents } });
+  }
+  return { removedCents: removed, shortfallCents };
+}
+
+/** Manual full reversal, for a refund made outside Stripe. */
 export async function revokeIssuance(tx: Tx, input: { invoiceId: string; actorId: string; reason: string }) {
   const issued = await tx.mayneCreditOperation.findUnique({ where: { key: 'issue:' + input.invoiceId } });
   if (!issued) throw new CreditError('No credit was issued for that invoice.');
   await lockCredits(tx, issued.userId);
-  const key = 'revoke:' + input.invoiceId;
-  const previous = await tx.mayneCreditOperation.findUnique({ where: { key } });
-  if (previous) return { removedCents: previous.appliedCents, alreadySpentCents: previous.requestedCents - previous.appliedCents };
-  const lots = await tx.mayneCreditLot.findMany({ where: { sourceKey: { startsWith: `issue:${input.invoiceId}:` } } });
-  const { appliedCents } = await take(tx, { userId: issued.userId, key, type: 'REVOKE', requestedCents: issued.appliedCents, reference: input.invoiceId, reason: input.reason, actorId: input.actorId, lots });
-  await recordAudit(tx, { actorId: input.actorId, action: 'CREDIT_ISSUANCE_REVOKED', subjectType: 'USER', subjectId: issued.userId, reason: input.reason,
-    after: { invoiceId: input.invoiceId, removedCents: appliedCents } });
-  return { removedCents: appliedCents, alreadySpentCents: issued.appliedCents - appliedCents };
+  const paidCents = Math.max(1, issued.requestedCents);
+  await tx.membershipCreditReversal.upsert({
+    where: { invoiceId: input.invoiceId }, create: { invoiceId: input.invoiceId, userId: issued.userId, paidCents, refundedCents: paidCents, source: 'MANUAL' },
+    update: { paidCents, refundedCents: paidCents, disputedCents: 0, source: 'MANUAL' },
+  });
+  await recordAudit(tx, { actorId: input.actorId, action: 'CREDIT_ISSUANCE_REVOKED', subjectType: 'USER', subjectId: issued.userId, reason: input.reason, after: { invoiceId: input.invoiceId } });
+  const result = (await settleReversal(tx, input.invoiceId, input.actorId))!;
+  return { removedCents: result.removedCents, alreadySpentCents: result.shortfallCents };
 }
 
 /** Admin change. Added credit is promotional; removals never push a balance below zero. */

@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient, ServiceQuote } from '@prisma/client';
 import { z } from 'zod';
 import { recordAudit } from './audit';
 import { creditShares, lockCredits, redeemCredits, restoreCredits } from './mayne-credits';
-import { otwFeatures, type ActiveConfig, type OtwConfig } from './otw-config';
+import { costsConfigured, otwFeatures, type ActiveConfig, type OtwConfig } from './otw-config';
 import { evaluatePrice, reviewQuote, type RouteEstimate } from './service-economics';
 import { quoteService, URGENCY, type ServiceQuoteInput } from './service-quote';
 
@@ -49,9 +49,12 @@ export async function reviewForCustomer(db: Db, config: OtwConfig, input: Servic
 
 export async function createServiceQuote(db: PrismaClient, active: ActiveConfig, input: {
   leadId: string; actorId: string; service: ServiceQuoteInput; priceCents: number; validHours: number;
-  route?: RouteEstimate; otherCents?: number; overrideReason?: string; customerNote?: string;
+  route?: RouteEstimate; otherCents?: number; overrideReason?: string; customerNote?: string; ownerApproved?: boolean;
 }) {
   const { config, version } = active;
+  if (!costsConfigured(config)) throw new QuoteError('Save your real costs on Prices & Controls first.');
+  // Without the whole drive, including the way there and back, a price cannot be binding.
+  if (!input.route) throw new QuoteError('Enter total driving miles and minutes, including the way there and back.');
   if (!Number.isSafeInteger(input.priceCents) || input.priceCents <= 0 || input.priceCents > 2_000_000) throw new QuoteError('Enter a valid price.');
   if (!Number.isInteger(input.validHours) || input.validHours < 1 || input.validHours > 720) throw new QuoteError('Choose 1 to 720 hours.');
   if (input.otherCents !== undefined && (!Number.isSafeInteger(input.otherCents) || input.otherCents < 0)) throw new QuoteError('Check the other costs.');
@@ -65,7 +68,10 @@ export async function createServiceQuote(db: PrismaClient, active: ActiveConfig,
     const minimum = config.services[input.service.serviceType].minimum;
     const floorCents = Math.max(minimum, review.floorCents);
     const overrideReason = input.overrideReason?.trim() || null;
-    if (input.priceCents < floorCents && (overrideReason?.length ?? 0) < 10) throw new QuoteError('This price is below the floor. Write the reason for approving it.');
+    if (input.priceCents < floorCents) {
+      if (!input.ownerApproved) throw new QuoteError('This price is below the floor. Only the owner can approve it.');
+      if ((overrideReason?.length ?? 0) < 10) throw new QuoteError('This price is below the floor. Write the reason for approving it.');
+    }
     const estimate = record(lead.metadata).websitePriceCents;
     const customerEstimateCents = typeof estimate === 'number' ? estimate : null;
     const customerNote = input.customerNote?.trim() || null;

@@ -25,18 +25,21 @@ export const otwConfigSchema = z.object({
     vehicleCentsPerMile: cents, laborCentsPerHour: cents, averageMph: z.number().positive().max(80),
     repositionRate: z.number().min(0).max(2), extraStopMinutes: z.number().int().nonnegative().max(120),
     returnMinutes: z.number().int().nonnegative().max(240),
-    processingRate: z.number().min(0).max(0.2), processingFixedCents: cents, minimumMargin: z.number().min(0).max(0.6),
+    processingRate: z.number().min(0).max(0.2), processingFixedCents: cents,
+    minimumMargin: z.number().min(0).max(0.6), targetMargin: z.number().min(0).max(0.7), rescueTargetMargin: z.number().min(0).max(0.7), minimumContributionCents: cents,
   }).strict(),
   plans: z.object({ BASIC: plan, PLUS: plan, PRO: plan, ELITE: plan, BLACK: plan }).strict(),
   creditDays: z.number().int().min(30).max(730),
   routes: z.object({ STARTER: route, REGULAR: route, DAILY: route }).strict(),
   routeTerms: z.object({
     hourlyCents: cents.positive(), hoursPerVisit: z.number().positive().max(12), stopsPerVisit: z.number().int().positive().max(40),
-    overageMileCents: cents, extraHourCents: cents, extraStopCents: cents,
+    includedWaitingMinutes: z.number().int().nonnegative().max(240), overageMileCents: cents, extraHourCents: cents, extraStopCents: cents,
   }).strict(),
-  extend: z.object({ eliteLimitCents: cents, blackLimitCents: cents, organizationLimitCents: cents }).strict(),
+  extend: z.object({ limitCents: cents, organizationLimitCents: cents, minimumDays: z.number().int().min(1).max(730), minimumServices: z.number().int().min(1).max(500) }).strict(),
+  serviceArea: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), radiusMiles: z.number().positive().max(300) }).strict(),
   availability: z.object({ acceptingRequests: z.boolean(), acceptingUrgent: z.boolean(), membershipWaitlist: z.boolean(), businessQuotes: z.boolean() }).strict(),
-}).strict().refine(c => c.costs.processingRate + c.costs.minimumMargin < 0.95, 'Margin and card fee leave no room for a price.')
+}).strict().refine(c => c.costs.processingRate + Math.max(c.costs.targetMargin, c.costs.rescueTargetMargin) < 0.95, 'Margin and card fee leave no room for a price.')
+  .refine(c => c.costs.minimumMargin <= c.costs.targetMargin && c.costs.targetMargin <= c.costs.rescueTargetMargin, 'Margins must rise from minimum to target to Rescue.')
   .refine(c => Object.values(c.plans).every(p => p.creditsCents >= p.priceCents), 'A plan cannot be worth less than its price.')
   .refine(c => c.extras.dayStartsHour < c.extras.dayEndsHour, 'The service day must start before it ends.');
 
@@ -64,7 +67,8 @@ export const DEFAULT_OTW_CONFIG: OtwConfig = {
   // Cautious samples. This repository is public, so OTW's real costs are saved only on the admin Prices & Controls page.
   costs: {
     vehicleCentsPerMile: 76, laborCentsPerHour: 2500, averageMph: 20, repositionRate: 1, extraStopMinutes: 5, returnMinutes: 15,
-    processingRate: 0.03, processingFixedCents: 30, minimumMargin: 0.2,
+    processingRate: 0.03, processingFixedCents: 30,
+    minimumMargin: 0.25, targetMargin: 0.35, rescueTargetMargin: 0.45, minimumContributionCents: 1000,
   },
   plans: {
     BASIC: { priceCents: 9900, creditsCents: miles(35) }, PLUS: { priceCents: 16900, creditsCents: miles(60) },
@@ -77,10 +81,22 @@ export const DEFAULT_OTW_CONFIG: OtwConfig = {
     REGULAR: { priceCents: 156000, visitsPerWeek: 3, milesPerMonth: 390 },
     DAILY: { priceCents: 260000, visitsPerWeek: 5, milesPerMonth: 650 },
   },
-  routeTerms: { hourlyCents: 6000, hoursPerVisit: 2, stopsPerVisit: 8, overageMileCents: 100, extraHourCents: 6000, extraStopCents: 1000 },
-  extend: { eliteLimitCents: 10000, blackLimitCents: 25000, organizationLimitCents: 50000 },
+  routeTerms: { hourlyCents: 6000, hoursPerVisit: 2, stopsPerVisit: 8, includedWaitingMinutes: 20, overageMileCents: 300, extraHourCents: 6000, extraStopCents: 1000 },
+  extend: { limitCents: 10000, organizationLimitCents: 25000, minimumDays: 90, minimumServices: 10 },
+  serviceArea: { latitude: 41.0793, longitude: -85.1394, radiusMiles: 25 },
   availability: { acceptingRequests: true, acceptingUrgent: true, membershipWaitlist: true, businessQuotes: true },
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+function withDefaults(base: unknown, saved: unknown): unknown {
+  if (!isRecord(base) || !isRecord(saved)) return saved ?? base;
+  const merged: Record<string, unknown> = { ...saved };
+  for (const key of Object.keys(base)) merged[key] = withDefaults(base[key], saved[key]);
+  return merged;
+}
+
+/** False until the owner has saved real costs. Binding quotes and routes stay blocked until then. */
+export const costsConfigured = (config: OtwConfig) => JSON.stringify(config.costs) !== JSON.stringify(DEFAULT_OTW_CONFIG.costs);
 
 type ConfigReader = Pick<PrismaClient, 'otwConfigVersion'>;
 
@@ -88,7 +104,8 @@ type ConfigReader = Pick<PrismaClient, 'otwConfigVersion'>;
 export async function getOtwConfig(db: ConfigReader): Promise<ActiveConfig> {
   try {
     const saved = await db.otwConfigVersion.findFirst({ orderBy: { version: 'desc' } });
-    if (saved) return { version: saved.version, config: otwConfigSchema.parse(saved.config) };
+    // Settings added after a version was saved take their built-in value.
+    if (saved) return { version: saved.version, config: otwConfigSchema.parse(withDefaults(DEFAULT_OTW_CONFIG, saved.config)) };
   } catch (error) {
     console.error('[otw-config] using built-in prices', error instanceof Error ? error.name : 'unknown');
   }
@@ -99,7 +116,8 @@ export async function getOtwConfig(db: ConfigReader): Promise<ActiveConfig> {
 export const otwFeatures = () => ({
   mayneCredits: process.env.OTW_MAYNE_CREDITS_ACTIVE === 'true',
   creditExpiration: process.env.OTW_CREDIT_EXPIRATION_ACTIVE === 'true',
-  extend: process.env.OTW_EXTEND_ACTIVE === 'true',
+  // Two separate switches: the feature, and the owner's record that operations, insurance and legal are cleared.
+  extend: process.env.OTW_EXTEND_ACTIVE === 'true' && process.env.OTW_EXTEND_CLEARED === 'true',
 });
 
 /** Sales also need the credit system, so nobody can buy the retired mileage allowances. */

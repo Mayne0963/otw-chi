@@ -9,7 +9,7 @@ export default function BusinessRoutes({ config }: { config: OtwConfig }) {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Scheduled pickups and deliveries for your business at {formatCents(terms.hourlyCents)} an hour, {terms.hoursPerVisit} hours minimum a visit.
-        Prices use an average month of 4⅓ weeks. OTW confirms your stops, schedule and price in writing first, and sends one invoice a month.
+        OTW confirms your stops, schedule and price in writing first, and sends one invoice a month.
       </p>
       <div className="grid gap-4 md:grid-cols-3">
         {businessRoutesFor(config).map(route => (
@@ -29,6 +29,12 @@ export default function BusinessRoutes({ config }: { config: OtwConfig }) {
           </section>
         ))}
       </div>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>A visit runs from the first stop to the last. Driving between stops, loading and waiting all count toward the {terms.hoursPerVisit} hours.</li>
+        <li>Waiting over {terms.includedWaitingMinutes} minutes at one stop may mean OTW moves on and reschedules it with you.</li>
+        <li>The price is the same in four- and five-week months. Miles are shared across the month.</li>
+        <li>Nothing extra is billed unless you approved it.</li>
+      </ul>
       <p className="text-sm text-muted-foreground">Different needs? Choose “Custom route” in the quote form. Business Mayne Miles are route miles and never turn into personal credit.</p>
     </div>
   );

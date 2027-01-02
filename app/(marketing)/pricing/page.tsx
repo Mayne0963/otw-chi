@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import LaunchNotice from '@/components/LaunchNotice';
 import OtwLeadCaptureCard from '@/components/analytics/OtwLeadCaptureCard';
 import EstimateCalculator from '@/components/estimate/EstimateCalculator';
 import BusinessRoutes from '@/components/membership/BusinessRoutes';
@@ -43,6 +44,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       <header className="space-y-3 text-center">
         <h1 className="text-4xl font-bold sm:text-5xl">Pricing</h1>
         <p className="mx-auto max-w-xl text-muted-foreground">You see an estimate first. OTW confirms your price, and you approve it before anyone is sent.</p>
+        <LaunchNotice />
       </header>
 
       <section id="estimate" className="scroll-mt-28 space-y-4">

@@ -21,6 +21,7 @@ import {
 import { getMembershipPlanPerks, resolveDeliveryPaymentPreferenceByPlan } from '@/lib/membership-perks';
 import { getProfitRoadRoute } from '@/lib/otw-profit-routing';
 import { getOtwConfig } from '@/lib/otw-config';
+import { outsideServiceArea } from '@/lib/service-area';
 import { URGENCY } from '@/lib/service-quote';
 import { qualifyRevenueLead } from '@/lib/otw-revenue-engine';
 import { estimateBookingOpportunity } from '@/lib/otw-profit-engine';
@@ -165,7 +166,8 @@ export async function POST(req: Request) {
       const roadRoute=!program && key && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=90 && Math.abs(lng)<=180
         ? await getProfitRoadRoute(points.map(p=>({lat:Number(p.lat),lng:Number(p.lng)})),{lat,lng},key).catch(()=>undefined)
         : undefined;
-      const opportunity = program ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute,config,serviceType:data.serviceType,options:extras});
+      const outOfArea = outsideServiceArea(config, points.map(p => ({ lat: Number(p.lat), lng: Number(p.lng) })));
+      const opportunity = program || outOfArea || routeMiles > 300 ? null : estimateBookingOpportunity({straightLineMiles:routeMiles,stops:points.length,frequency:data.frequency ?? 'ONCE',customerType:data.customerType ?? 'PERSONAL',roadRoute,config,serviceType:data.serviceType,options:extras});
       const websitePriceCents = opportunity?.publishedCents ?? null;
       // Stable per-user fingerprint within a short retry window; transaction lock
       // serializes concurrent submissions without a schema migration.
@@ -198,6 +200,7 @@ export async function POST(req: Request) {
             estimatedMiles: opportunity?.serviceMiles ?? null,
             websitePriceCents,
             configVersion: active.version,
+            outsideServiceArea: outOfArea,
             urgency,
             shoppingMinutes: data.shoppingMinutes ?? 0,
             specialHandling: Boolean(data.specialHandling),

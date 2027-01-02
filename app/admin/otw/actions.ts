@@ -1,6 +1,8 @@
 'use server';
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
+import { isOwner } from '@/lib/owner';
+import { createRoute, invoiceRoute, previousPeriod, recordVisit, RouteError, setRouteStatus } from '@/lib/route-billing';
 import { recordAudit } from '@/lib/audit';
 import { requireRole } from '@/lib/auth/roles';
 import { getPrisma } from '@/lib/db';
@@ -32,21 +34,24 @@ const money = (data: FormData, name: string) => {
 };
 const required = <T,>(value: T | undefined, message: string) => { if (value === undefined) throw new InputError(message); return value; };
 
-async function run(work: (actorId: string) => Promise<ActionState>): Promise<ActionState> {
+const ownerOnly = (owner: boolean) => { if (!owner) throw new InputError('Only the owner can do this. The owner list is set in Vercel.'); };
+
+async function run(work: (actorId: string, owner: boolean) => Promise<ActionState>): Promise<ActionState> {
   const admin = await requireRole(['ADMIN']);
   try {
-    const result = await work(admin.id);
+    const result = await work(admin.id, isOwner(admin.email));
     revalidatePath('/admin/otw', 'layout');
     return result;
   } catch (error) {
-    if ([InputError, QuoteError, CreditError, extend.ExtendError].some(type => error instanceof type)) return { error: (error as Error).message };
+    if ([InputError, QuoteError, CreditError, RouteError, extend.ExtendError].some(type => error instanceof type)) return { error: (error as Error).message };
     if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2021', 'P2022'].includes(error.code)) return { error: 'The database update for this feature has not been applied yet.' };
     console.error('[otw-admin] action failed', error instanceof Error ? error.name : 'unknown');
     return { error: 'This could not be saved. Refresh the page and try again.' };
   }
 }
 
-export const saveConfig = async (_: ActionState, data: FormData) => run(async actorId => {
+export const saveConfig = async (_: ActionState, data: FormData) => run(async (actorId, owner) => {
+  ownerOnly(owner);
   const reason = text(data, 'reason');
   if (reason.length < 5) throw new InputError('Write a short reason for the change.');
   const db = getPrisma();
@@ -72,7 +77,7 @@ export const saveConfig = async (_: ActionState, data: FormData) => run(async ac
   return { ok: `Saved as version ${active.version + 1}. New quotes use it now; earlier quotes keep their prices.` };
 });
 
-export const createQuote = async (_: ActionState, data: FormData) => run(async actorId => {
+export const createQuote = async (_: ActionState, data: FormData) => run(async (actorId, ownerApproved) => {
   const db = getPrisma();
   const leadId = text(data, 'leadId');
   const parsed = quoteInputSchema.safeParse({
@@ -87,7 +92,7 @@ export const createQuote = async (_: ActionState, data: FormData) => run(async a
   const { quote, token } = await createServiceQuote(db, await getOtwConfig(db), {
     leadId, actorId, service: parsed.data, priceCents: required(money(data, 'price'), 'Enter a price.'), validHours: number(data, 'validHours') ?? 48,
     route: drivingMiles === undefined ? undefined : { drivingMiles, drivingMinutes: drivingMinutes! }, otherCents: money(data, 'otherCosts'),
-    overrideReason: text(data, 'overrideReason'), customerNote: text(data, 'customerNote'),
+    ownerApproved, overrideReason: text(data, 'overrideReason'), customerNote: text(data, 'customerNote'),
   });
   const origin = process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL ? 'https://' + process.env.VERCEL_URL : process.env.NEXT_PUBLIC_APP_URL || 'https://ontheeway.com';
   const link = `${origin}/quote/${token}`;
@@ -133,7 +138,8 @@ export const changeCredits = async (_: ActionState, data: FormData) => run(async
   return { ok: 'Balance updated.' };
 });
 
-export const reviewExtend = async (_: ActionState, data: FormData) => run(async actorId => {
+export const reviewExtend = async (_: ActionState, data: FormData) => run(async (actorId, owner) => {
+  ownerOnly(owner);
   const db = getPrisma();
   const status = text(data, 'status');
   if (status !== 'PENDING' && status !== 'APPROVED' && status !== 'SUSPENDED') throw new InputError('Choose a status.');
@@ -145,11 +151,11 @@ export const reviewExtend = async (_: ActionState, data: FormData) => run(async 
   return { ok: 'Review saved.' };
 });
 
-export const updateAdvance = async (_: ActionState, data: FormData) => run(async actorId => {
+export const updateAdvance = async (_: ActionState, data: FormData) => run(async (actorId, owner) => {
   const db = getPrisma(), id = text(data, 'advanceId'), reason = text(data, 'reason');
   const amount = () => required(money(data, 'amount'), 'Enter an amount.');
   switch (text(data, 'step')) {
-    case 'approve': await extend.approveAdvance(db, (await getOtwConfig(db)).config, id, actorId, text(data, 'representativeId')); break;
+    case 'approve': ownerOnly(owner); await extend.approveAdvance(db, (await getOtwConfig(db)).config, id, actorId, text(data, 'representativeId')); break;
     case 'purchase': await extend.recordPurchase(db, id, actorId, { merchant: text(data, 'merchant'), receiptReference: text(data, 'receipt'), totalCents: amount(), substitutionsApproved: data.get('substitutions') === 'on' }); break;
     case 'collect': await extend.recordCollection(db, id, actorId, { key: text(data, 'key'), cents: amount() }); break;
     case 'failed': await extend.recordFailedPayment(db, id, actorId, reason); break;
@@ -161,3 +167,32 @@ export const updateAdvance = async (_: ActionState, data: FormData) => run(async
   return { ok: 'Saved.' };
 });
 
+
+export const addRoute = async (_: ActionState, data: FormData) => run(async actorId => {
+  const db = getPrisma();
+  const route = await createRoute(db, await getOtwConfig(db), actorId, {
+    businessName: text(data, 'businessName'), contactName: text(data, 'contactName'), contactEmail: text(data, 'contactEmail'), plan: text(data, 'plan'),
+    unpaidMilesPerVisit: number(data, 'unpaidMiles') ?? -1, startsOn: text(data, 'startsOn') + '-01',
+  });
+  return { ok: (route.validation as { passes: boolean }).passes ? 'Route saved. Start it when the customer has agreed in writing.' : 'Route saved, but a full month is below the profit floor. Only the owner can start it.' };
+});
+
+export const updateRoute = async (_: ActionState, data: FormData) => run(async (actorId, owner) => {
+  const db = getPrisma(), id = text(data, 'routeId'), step = text(data, 'step');
+  if (step === 'ACTIVE' || step === 'PAUSED' || step === 'ENDED') {
+    await setRouteStatus(db, id, { id: actorId, owner }, step, text(data, 'reason'));
+    return { ok: 'Route updated.' };
+  }
+  if (step === 'visit') {
+    await recordVisit(db, id, actorId, { id: text(data, 'key'), servedOn: text(data, 'servedOn'), miles: number(data, 'miles'), minutes: number(data, 'minutes'), stops: number(data, 'stops'),
+      approvedMiles: number(data, 'approvedMiles'), approvedMinutes: number(data, 'approvedMinutes'), approvedStops: number(data, 'approvedStops'), approvalNote: text(data, 'approvalNote') });
+    return { ok: 'Visit saved.' };
+  }
+  if (step === 'invoice') {
+    const invoice = await invoiceRoute(db, id, previousPeriod(new Date()));
+    if (!invoice) throw new InputError('There is no recorded service for last month.');
+    if (invoice.lastError) throw new InputError(`${invoice.lastError}. It will try again tomorrow.`);
+    return { ok: `Sandbox invoice for ${invoice.period}: ${formatCents(invoice.totalCents)}, ${invoice.status.toLowerCase()}.` };
+  }
+  throw new InputError('Choose a step.');
+});

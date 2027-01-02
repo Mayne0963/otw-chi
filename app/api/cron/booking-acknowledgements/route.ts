@@ -4,6 +4,7 @@ import { getPrisma } from '@/lib/db';
 import { canEmailCustomers, sendTransactionalEmail } from '@/lib/email/transactional';
 import { asMayneMiles, expireCredits, sendExpiryNotices } from '@/lib/mayne-credits';
 import { formatIndianaTime, renderEmail } from '@/lib/owner-notification';
+import { runRouteInvoicing } from '@/lib/route-billing';
 import { formatCents } from '@/lib/service-quote';
 import { drainLeadNotifications } from '@/lib/lead-notification';
 import { drainBookingAcknowledgements } from '@/lib/booking-acknowledgement-outbox';
@@ -30,5 +31,6 @@ export async function GET(request: Request) {
     ], 'Part of your OTW balance was promotional and has an end date.') });
   });
   const expired = await expireCredits(db);
-  return NextResponse.json({ inspected: await drainBookingAcknowledgements(), leads, notices, expired });
+  const routes = await runRouteInvoicing(db);
+  return NextResponse.json({ inspected: await drainBookingAcknowledgements(), leads, notices, expired, routes });
 }

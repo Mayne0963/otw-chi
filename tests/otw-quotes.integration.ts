@@ -3,7 +3,11 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { db } from './postgres';
 import { DRIVER_COMPLIANCE_LABELS, missingRepresentativeChecks } from '@/lib/driver-compliance';
 import { creditSummary, issueMembershipCredits } from '@/lib/mayne-credits';
-import { config } from './fixtures/otw-config';
+import { config as fixture } from './fixtures/otw-config';
+import { DEFAULT_OTW_CONFIG } from '@/lib/otw-config';
+
+// Larger limits keep the money examples readable. The default limits have their own test.
+const config = { ...fixture, extend: { ...fixture.extend, limitCents: 25000, organizationLimitCents: 50000 } };
 import * as extend from '@/lib/otw-extend';
 import { cancelQuote, completeQuote, createServiceQuote, decideQuote, findQuoteByToken, publicQuote, recordQuotePayment, refundQuoteCredits } from '@/lib/service-quotes';
 import type { DriverComplianceKind } from '@prisma/client';
@@ -13,6 +17,7 @@ vi.mock('@/lib/db', async () => ({ getPrisma: () => db }));
 beforeEach(async () => {
   vi.stubEnv('OTW_MAYNE_CREDITS_ACTIVE', 'true');
   vi.stubEnv('OTW_EXTEND_ACTIVE', 'true');
+  vi.stubEnv('OTW_EXTEND_CLEARED', 'true');
   await db.extendAdvance.deleteMany();
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -24,7 +29,7 @@ const user = async () => (await db.user.create({ data: { email: randomUUID() + '
 const lead = async (userId: string, websitePriceCents = 3500) => (await db.otwLead.create({
   data: { interestType: 'SERVICE_REQUEST', metadata: { bookingFingerprint: 'fixture', userId, websitePriceCents } } })).id;
 const make = (leadId: string, priceCents = 3500, extra: object = {}) =>
-  createServiceQuote(db, { version: 0, config }, { leadId, actorId: 'admin', service, priceCents, validHours: 24, ...extra });
+  createServiceQuote(db, { version: 0, config }, { leadId, actorId: 'admin', service, priceCents, validHours: 24, route: { drivingMiles: 10, drivingMinutes: 20 }, ownerApproved: true, ...extra });
 const credit = (userId: string, valueCents = 10500, collectedCents = 9900, now = new Date()) => db.$transaction(tx =>
   issueMembershipCredits(tx, { userId, invoiceId: 'in_' + randomUUID(), valueCents, collectedCents, config, now }));
 const balance = async (id: string) => (await creditSummary(db, id)).totalCents;
@@ -34,6 +39,9 @@ it('needs a reason below the floor and a customer note above the estimate', asyn
   await expect(make(id, 1900)).rejects.toThrow('below the floor');
   await expect(make(id, 4200)).rejects.toThrow('above the customer');
   await expect(make(id, -5)).rejects.toThrow('valid price');
+  await expect(make(id, 1900, { ownerApproved: false, overrideReason: 'Approved first-order courtesy' })).rejects.toThrow('Only the owner');
+  await expect(make(id, 3500, { route: undefined })).rejects.toThrow('there and back');
+  await expect(createServiceQuote(db, { version: 1, config: DEFAULT_OTW_CONFIG }, { leadId: id, actorId: 'admin', service, priceCents: 9000, validHours: 24, route: { drivingMiles: 10, drivingMinutes: 20 } })).rejects.toThrow('real costs');
   const { quote } = await make(id, 1900, { overrideReason: 'Approved first-order courtesy' });
   expect(await db.otwAuditEvent.findFirst({ where: { subjectId: quote.id } })).toMatchObject({ action: 'QUOTE_BELOW_FLOOR', reason: 'Approved first-order courtesy' });
   const next = await make(id, 4200, { customerNote: 'The pickup is farther out than the estimate assumed.' });
@@ -94,14 +102,14 @@ async function representative() {
   }
   return { id: driver.id, userId };
 }
-async function member(planName = 'OTW ELITE', { days = 40, services = 3, limitCents = 10000, credits = 45600 } = {}) {
+async function member(planName = 'OTW BLACK', { days = 100, services = 10, limitCents = 10000, credits = 45600, prepaid = true } = {}) {
   const id = await user();
   const plan = await db.membershipPlan.upsert({ where: { name: planName }, create: { name: planName }, update: {} });
   await db.membershipSubscription.create({ data: { userId: id, planId: plan.id, status: 'ACTIVE', currentPeriodEnd: new Date(Date.now() + 20 * DAY) } });
-  await credit(id, credits, 42900, new Date(Date.now() - days * DAY));
+  for (let age = days; age > 0; age -= 30) await credit(id, credits, 42900, new Date(Date.now() - age * DAY));
   for (let i = 0; i < services; i++) {
     const { quote } = await make(await lead(id));
-    await db.serviceQuote.update({ where: { id: quote.id }, data: { status: 'COMPLETED', paidAt: new Date() } });
+    await db.serviceQuote.update({ where: { id: quote.id }, data: { status: 'COMPLETED', paidAt: new Date(Date.now() + (prepaid ? -1000 : 1000)), completedAt: new Date() } });
   }
   if (limitCents) await extend.reviewExtendAccount(db, config, { userId: id, actorId: 'admin', status: 'APPROVED', limitCents, reason: 'Checks complete', identity: true, address: true, backupPayment: true, standing: true });
   return id;
@@ -111,7 +119,9 @@ const request = (userId: string, cents = 8000, extra: object = {}) => extend.req
 const receipt = (totalCents: number) => ({ merchant: 'Fixture Market', receiptReference: 'R-100', totalCents, substitutionsApproved: true });
 
 it('Extend is off unless its switch is on', async () => {
-  vi.stubEnv('OTW_EXTEND_ACTIVE', 'false');
+  vi.stubEnv('OTW_EXTEND_CLEARED', 'false');
+  expect(() => request('anyone')).toThrow('not available');
+  vi.stubEnv('OTW_EXTEND_CLEARED', 'true'); vi.stubEnv('OTW_EXTEND_ACTIVE', 'false');
   expect(() => request('anyone')).toThrow('not available');
   expect(() => extend.approveAdvance(db, config, 'x', 'admin', 'x')).toThrow('not available');
   expect(() => extend.recordCollection(db, 'x', 'admin', { key: 'k', cents: 1 })).toThrow('not available');
@@ -120,15 +130,19 @@ it('Extend is off unless its switch is on', async () => {
 it('checks every eligibility rule and both plan limits', async () => {
   const check = async (id: string) => (await extend.extendEligibility(db, id, config)).missing;
   expect(await check(await user())).toHaveLength(8);
-  expect(await check(await member('OTW PRO'))).toContain('Active Elite or Black membership');
-  expect(await check(await member('OTW ELITE', { days: 10 }))).toEqual(['Member for at least 30 days']);
-  expect(await check(await member('OTW ELITE', { services: 2 }))).toEqual(['Three completed, paid services']);
-  expect(await check(await member('OTW ELITE', { limitCents: 0 }))).toContain('Approved by OTW');
-  const elite = await member('OTW ELITE', { limitCents: 25000 });
+  expect(await check(await member('OTW ELITE'))).toContain('Active OTW BLACK membership');
+  expect(await check(await member('OTW BLACK', { days: 80 }))).toEqual(['90 days of active, paid membership']);
+  expect(await check(await member('OTW BLACK', { services: 9 }))).toEqual(['10 completed services paid in advance']);
+  expect(await check(await member('OTW BLACK', { prepaid: false }))).toEqual(['10 completed services paid in advance']);
+  expect(await check(await member('OTW BLACK', { limitCents: 0 }))).toContain('Approved by OTW');
+  const elite = await member('OTW BLACK', { limitCents: 10000 });
   await expect(request(elite, 10001)).rejects.toThrow('above your approved limit');
   await request(elite, 10000);
   await expect(request(elite, 1000)).rejects.toThrow('No open advance');
-  await request(await member('OTW BLACK', { limitCents: 25000 }), 25000);
+  expect(fixture.extend).toMatchObject({ limitCents: 10000, organizationLimitCents: 25000 });
+  const strict = await member('OTW BLACK', { limitCents: 10000 });
+  await expect(extend.requestAdvance(db, fixture, { userId: strict, category: 'GROCERY', items: items(10001), ceilingCents: 10001, approved: true })).rejects.toThrow('above your approved limit');
+  expect(() => extend.reviewExtendAccount(db, fixture, { userId: strict, actorId: 'admin', status: 'APPROVED', limitCents: 10001, reason: 'Too high', identity: true, address: true, backupPayment: true, standing: true })).toThrow('limit');
   expect(() => extend.reviewExtendAccount(db, config, { userId: elite, actorId: elite, status: 'APPROVED', limitCents: 1, reason: 'Self approval', identity: true, address: true, backupPayment: true, standing: true })).toThrow('Someone else');
 }, 20_000);
 

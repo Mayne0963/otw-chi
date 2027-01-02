@@ -30,26 +30,40 @@ const receipt = z.object({
 
 const requireOn = () => { if (!otwFeatures().extend) throw new ExtendError('OTW Extend is not available.'); };
 const planLimit = (config: OtwConfig, name?: string | null) =>
-  name === 'OTW BLACK' ? config.extend.blackLimitCents : name === 'OTW ELITE' ? config.extend.eliteLimitCents : 0;
+  name === 'OTW BLACK' ? config.extend.limitCents : 0;
+
+/** Days covered by paid periods. Overlaps and gaps are not counted. */
+export function activeDays(starts: Date[], now: Date) {
+  let total = 0, covered = 0;
+  for (const start of starts.map(date => date.getTime()).sort((a, b) => a - b)) {
+    const end = Math.min(now.getTime(), start + 31 * DAY);
+    total += Math.max(0, end - Math.max(start, covered));
+    covered = Math.max(covered, end);
+  }
+  return Math.floor(total / DAY);
+}
 
 export async function extendEligibility(db: Tx | PrismaClient, userId: string, config: OtwConfig, now = new Date()) {
-  const [membership, account, quotes, deliveries, open, firstIssue, firstLegacy] = await Promise.all([
+  const [membership, account, quotes, open, issued, legacy, reversed] = await Promise.all([
     db.membershipSubscription.findUnique({ where: { userId }, include: { plan: { select: { name: true } } } }),
     db.extendAccount.findUnique({ where: { userId } }),
-    db.serviceQuote.count({ where: { userId, status: 'COMPLETED', paidAt: { not: null } } }),
-    db.deliveryRequest.count({ where: { userId, status: 'DELIVERED', deliveryFeePaid: true } }),
+    db.serviceQuote.findMany({ where: { userId, status: 'COMPLETED', paidAt: { not: null } }, select: { paidAt: true, completedAt: true } }),
     db.extendAdvance.findFirst({ where: { openForUserId: userId }, select: { id: true } }),
-    db.mayneCreditOperation.findFirst({ where: { userId, type: 'ISSUE' }, orderBy: { createdAt: 'asc' } }),
-    db.serviceMilesLedger.findFirst({ where: { wallet: { userId }, transactionType: 'ROLL_IN' }, orderBy: { createdAt: 'asc' } }),
+    db.mayneCreditOperation.findMany({ where: { userId, type: 'ISSUE' }, select: { createdAt: true, reference: true } }),
+    db.serviceMilesLedger.findMany({ where: { wallet: { userId }, transactionType: 'ROLL_IN' }, select: { createdAt: true } }),
+    db.membershipCreditReversal.findMany({ where: { userId, OR: [{ refundedCents: { gt: 0 } }, { disputedCents: { gt: 0 } }] }, select: { invoiceId: true } }),
   ]);
   const active = membership?.status === 'ACTIVE' && (!membership.currentPeriodEnd || membership.currentPeriodEnd > now);
-  // The first paid membership period marks the start.
-  const started = Math.min(...[firstIssue, firstLegacy].map(row => row?.createdAt.getTime() ?? Infinity));
+  const bad = new Set(reversed.map(row => row.invoiceId));
+  const days = activeDays([...issued.filter(row => !bad.has(row.reference ?? '')), ...legacy].map(row => row.createdAt), now);
+  // Prepaid means the payment arrived before the service was finished.
+  const prepaid = quotes.filter(row => row.completedAt && row.paidAt! <= row.completedAt).length;
   const maximum = planLimit(config, membership?.plan?.name);
   const missing = [
-    [active && maximum > 0, 'Active Elite or Black membership'],
-    [active && now.getTime() - started >= 30 * DAY, 'Member for at least 30 days'],
-    [quotes + deliveries >= 3, 'Three completed, paid services'],
+    [active && maximum > 0, 'Active OTW BLACK membership'],
+    [active && days >= config.extend.minimumDays, `${config.extend.minimumDays} days of active, paid membership`],
+    [prepaid >= config.extend.minimumServices, `${config.extend.minimumServices} completed services paid in advance`],
+    [!reversed.length, 'No refunded or disputed membership payment'],
     [account?.identityVerifiedAt, 'Identity verified'], [account?.addressVerifiedAt, 'Address verified'],
     [account?.backupPaymentVerifiedAt, 'Backup payment verified'], [account?.standingApprovedAt, 'Account in good standing'],
     [account?.status === 'APPROVED', 'Approved by OTW'], [!open, 'No open advance'],
@@ -221,7 +235,7 @@ export function reviewExtendAccount(db: PrismaClient, config: OtwConfig, input: 
 }) {
   if (input.userId === input.actorId) throw new ExtendError('Someone else must review this account.');
   if (input.reason.trim().length < 5) throw new ExtendError('Give a reason.');
-  if (!Number.isSafeInteger(input.limitCents) || input.limitCents < 0 || input.limitCents > config.extend.blackLimitCents) throw new ExtendError('Check the limit.');
+  if (!Number.isSafeInteger(input.limitCents) || input.limitCents < 0 || input.limitCents > config.extend.limitCents) throw new ExtendError('Check the limit.');
   const checks = [input.identity, input.address, input.backupPayment, input.standing];
   if (input.status === 'APPROVED' && (!checks.every(Boolean) || !input.limitCents)) throw new ExtendError('Every check and a limit are needed before approval.');
   return locked(db, async tx => {

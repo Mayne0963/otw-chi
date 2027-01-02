@@ -5,7 +5,7 @@ import { DEFAULT_OTW_CONFIG, getOtwConfig, otwConfigSchema } from './otw-config'
 import { businessRoutesFor } from './business-routes';
 import { consumerPlansFor } from './consumer-plans';
 import { calculateDriverPayoutCents, calculatePriceBreakdownCents } from './pricing';
-import { estimateDirectCost, evaluatePrice, reviewBusinessRoute, reviewQuote, sustainablePrice, type CreditShare } from './service-economics';
+import { estimateDirectCost, evaluatePrice, reviewBusinessRoute, routeOverageRates, targetGoal, validateBusinessRoute, reviewQuote, sustainablePrice, type CreditShare } from './service-economics';
 import { fromServiceTime, quoteService, serviceCalendar, toServiceTime, type ServiceQuoteInput } from './service-quote';
 
 const noon = new Date('2027-03-10T17:00:00Z');
@@ -86,9 +86,14 @@ describe('profit floor', () => {
     const service = { ...input, serviceMiles };
     const { directCents } = estimateDirectCost(config, service);
     for (const tender of [{ method: 'CARD' as const }, { method: 'CASH' as const }, { method: 'CARD' as const, credits: [basic(10500)] }, { method: 'CARD' as const, credits: [basic(2400)] }]) {
+      for (const goal of [{ margin: 0.1, contributionCents: 300 }, targetGoal(config), targetGoal(config, 'RESCUE')]) {
+        const price = sustainablePrice(config, directCents, tender, goal);
+        const at = evaluatePrice(config, directCents, price, tender, goal);
+        expect(at.margin).toBeGreaterThanOrEqual(goal.margin);
+        expect(at.contributionCents).toBeGreaterThanOrEqual(300);
+        expect(evaluatePrice(config, directCents, price - 1, tender, goal).sustainable).toBe(false);
+      }
       const floor = sustainablePrice(config, directCents, tender);
-      expect(evaluatePrice(config, directCents, floor, tender).margin).toBeGreaterThanOrEqual(0.1);
-      expect(evaluatePrice(config, directCents, floor - 1, tender).margin).toBeLessThan(0.1);
       expect(quoteService(config, service).totalCents).toBeGreaterThanOrEqual(floor);
     }
   });
@@ -102,6 +107,12 @@ describe('profit floor', () => {
     expect(review.recommendedCents).toBeGreaterThan(3500);
     expect(review.atRecommended.sustainable).toBe(true);
     expect(review.reasons[0]).toContain('below');
+  });
+  it('the dollar minimum decides short trips, and Rescue has its own target', () => {
+    const short = reviewQuote(config, { ...input, serviceMiles: 0.5 }, 2000);
+    expect(evaluatePrice(config, short.cost.directCents, short.floorCents, { method: 'CARD' })).toMatchObject({ contributionCents: 300 });
+    expect(reviewQuote(config, { ...input, urgency: 'RESCUE' }, 3500).targetCents).toBeGreaterThan(reviewQuote(config, input, 3500).targetCents);
+    expect(reviewQuote(config, input, 100).recommendedCents % 100).toBe(0);
   });
   it('other direct costs raise the floor', () => {
     expect(reviewQuote(config, input, 3500, { otherCents: 1000 }).floorCents).toBeGreaterThan(reviewQuote(config, input, 3500).floorCents);
@@ -121,8 +132,15 @@ describe('plans and routes', () => {
   it.each(['STARTER', 'REGULAR', 'DAILY'] as const)('%s stays profitable in 4-week, average and 5-week months', key => {
     for (const weeks of [4, 52 / 12, 5]) expect(reviewBusinessRoute(config, key, { weeks }).sustainable).toBe(true);
     expect(reviewBusinessRoute(config, key, { weeks: 5, drivingMilesPerVisit: 90, hoursPerVisit: 4 }).sustainable).toBe(false);
-    expect(reviewBusinessRoute(config, key, { weeks: 5 }).overageMiles).toBeGreaterThan(0);
+    expect(validateBusinessRoute(config, key, 10).passes).toBe(true);
+    expect(validateBusinessRoute(config, key, 80).passes).toBe(false);
   });
+});
+
+it('extra route work starts at the listed rate and rises when the floor needs it', () => {
+  expect(routeOverageRates(config)).toEqual({ mileCents: 300, stopCents: 1000, hourCents: 6000 });
+  const costly = { ...config, costs: { ...config.costs, vehicleCentsPerMile: 300 } };
+  expect(routeOverageRates(costly).mileCents).toBeGreaterThan(400);
 });
 
 describe('configuration', () => {
@@ -136,10 +154,12 @@ describe('configuration', () => {
     const changed = structuredClone(config); changed.services.FOOD.perMile = 325;
     expect(await getOtwConfig(db(async () => ({ version: 4, config: changed })))).toEqual({ version: 4, config: changed });
     expect((await getOtwConfig(db(async () => { throw new Error('missing table'); }))).version).toBe(0);
-    expect((await getOtwConfig(db(async () => ({ version: 5, config: { services: {} } })))).version).toBe(0);
+    const { serviceArea: _later, ...earlier } = changed;
+    expect((await getOtwConfig(db(async () => ({ version: 4, config: earlier })))).config.serviceArea).toEqual(config.serviceArea);
+    expect((await getOtwConfig(db(async () => ({ version: 5, config: { services: { FOOD: { base: -1 } } } })))).version).toBe(0);
   });
   it('rejects unsafe values', () => {
-    for (const change of [(c: typeof config) => { c.services.FOOD.minimum = -1; }, (c: typeof config) => { c.costs.minimumMargin = 0.99; }, (c: typeof config) => { c.plans.BASIC.creditsCents = 100; }]) {
+    for (const change of [(c: typeof config) => { c.services.FOOD.minimum = -1; }, (c: typeof config) => { c.costs.minimumMargin = 0.99; }, (c: typeof config) => { c.costs.targetMargin = 0.05; }, (c: typeof config) => { c.plans.BASIC.creditsCents = 100; }]) {
       const next = structuredClone(config); change(next);
       expect(otwConfigSchema.safeParse(next).success).toBe(false);
     }

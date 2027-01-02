@@ -82,6 +82,7 @@ CREATE TABLE "MayneCreditOperation" (
     "type" TEXT NOT NULL,
     "requestedCents" INTEGER NOT NULL,
     "appliedCents" INTEGER NOT NULL,
+    "collectedCents" INTEGER,
     "reference" TEXT,
     "reason" TEXT,
     "actorId" TEXT,
@@ -182,3 +183,88 @@ ALTER TABLE "CustomerPreference" ADD CONSTRAINT "CustomerPreference_userId_fkey"
 ALTER TABLE "MayneCreditLot" ADD CONSTRAINT "MayneCreditLot_balance_check" CHECK ("remainingCents" >= 0 AND "remainingCents" <= "originalCents");
 ALTER TABLE "ServiceQuote" ADD CONSTRAINT "ServiceQuote_amounts_check" CHECK ("priceCents" > 0 AND "creditsCents" >= 0 AND "creditsCents" <= "priceCents" AND ("dueCents" IS NULL OR "dueCents" >= 0));
 ALTER TABLE "ExtendAdvance" ADD CONSTRAINT "ExtendAdvance_amounts_check" CHECK ("ceilingCents" > 0 AND "merchandiseCents" >= 0 AND "merchandiseCents" <= "ceilingCents" AND "refundedCents" >= 0 AND "refundedCents" <= "merchandiseCents" AND "collectedCents" >= 0 AND "reconciledCents" >= 0 AND "reconciledCents" <= "collectedCents");
+
+CREATE TABLE "MembershipCreditReversal" (
+    "invoiceId" TEXT NOT NULL,
+    "userId" TEXT,
+    "paidCents" INTEGER NOT NULL,
+    "refundedCents" INTEGER NOT NULL DEFAULT 0,
+    "disputedCents" INTEGER NOT NULL DEFAULT 0,
+    "removedCents" INTEGER NOT NULL DEFAULT 0,
+    "shortfallCents" INTEGER NOT NULL DEFAULT 0,
+    "source" TEXT NOT NULL DEFAULT 'STRIPE',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "MembershipCreditReversal_pkey" PRIMARY KEY ("invoiceId")
+);
+
+CREATE TABLE "BusinessRoute" (
+    "id" TEXT NOT NULL,
+    "businessName" TEXT NOT NULL,
+    "contactName" TEXT NOT NULL,
+    "contactEmail" TEXT NOT NULL,
+    "plan" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'DRAFT',
+    "monthlyCents" INTEGER NOT NULL,
+    "terms" JSONB NOT NULL,
+    "configVersion" INTEGER NOT NULL,
+    "unpaidTenthsPerVisit" INTEGER NOT NULL,
+    "startsOn" TIMESTAMP(3) NOT NULL,
+    "validation" JSONB NOT NULL,
+    "overrideReason" TEXT,
+    "createdById" TEXT NOT NULL,
+    "activatedAt" TIMESTAMP(3),
+    "endedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "BusinessRoute_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE "BusinessRouteVisit" (
+    "id" TEXT NOT NULL,
+    "routeId" TEXT NOT NULL,
+    "servedOn" TIMESTAMP(3) NOT NULL,
+    "mileTenths" INTEGER NOT NULL,
+    "minutes" INTEGER NOT NULL,
+    "stops" INTEGER NOT NULL,
+    "approvedMileTenths" INTEGER NOT NULL DEFAULT 0,
+    "approvedMinutes" INTEGER NOT NULL DEFAULT 0,
+    "approvedStops" INTEGER NOT NULL DEFAULT 0,
+    "approvalNote" TEXT,
+    "recordedById" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "BusinessRouteVisit_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE "BusinessRouteInvoice" (
+    "id" TEXT NOT NULL,
+    "routeId" TEXT NOT NULL,
+    "period" TEXT NOT NULL,
+    "lines" JSONB NOT NULL,
+    "totalCents" INTEGER NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'PREPARED',
+    "livemode" BOOLEAN NOT NULL,
+    "stripeInvoiceId" TEXT,
+    "lastError" TEXT,
+    "paidAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "BusinessRouteInvoice_pkey" PRIMARY KEY ("id")
+);
+
+CREATE INDEX "MembershipCreditReversal_shortfallCents_idx" ON "MembershipCreditReversal"("shortfallCents");
+CREATE INDEX "BusinessRoute_status_idx" ON "BusinessRoute"("status");
+CREATE INDEX "BusinessRouteVisit_routeId_servedOn_idx" ON "BusinessRouteVisit"("routeId", "servedOn");
+CREATE UNIQUE INDEX "BusinessRouteInvoice_stripeInvoiceId_key" ON "BusinessRouteInvoice"("stripeInvoiceId");
+CREATE UNIQUE INDEX "BusinessRouteInvoice_routeId_period_key" ON "BusinessRouteInvoice"("routeId", "period");
+CREATE INDEX "BusinessRouteInvoice_status_idx" ON "BusinessRouteInvoice"("status");
+
+ALTER TABLE "BusinessRouteVisit" ADD CONSTRAINT "BusinessRouteVisit_routeId_fkey" FOREIGN KEY ("routeId") REFERENCES "BusinessRoute"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "BusinessRouteInvoice" ADD CONSTRAINT "BusinessRouteInvoice_routeId_fkey" FOREIGN KEY ("routeId") REFERENCES "BusinessRoute"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "MembershipCreditReversal" ADD CONSTRAINT "MembershipCreditReversal_amounts_check" CHECK ("paidCents" > 0 AND "refundedCents" >= 0 AND "disputedCents" >= 0 AND "removedCents" >= 0 AND "shortfallCents" >= 0);
+-- Route invoices are sandbox only. Live billing needs its own reviewed migration.
+ALTER TABLE "BusinessRouteInvoice" ADD CONSTRAINT "BusinessRouteInvoice_sandbox_check" CHECK ("livemode" = false AND "totalCents" > 0);

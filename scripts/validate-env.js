@@ -45,11 +45,28 @@ const requiredEnvVars = [
   'STRIPE_PRICE_BLACK',
 ];
 
+/** Switches that must never be on together. The messages name settings only, never their values. */
+export function switchConflicts(env) {
+  const on = (key) => env[key] === 'true';
+  const liveKey = /^(sk|rk|rkcs)_live_/.test(env.STRIPE_SECRET_KEY ?? '');
+  return [
+    on('OTW_EXTEND_ACTIVE') && !on('OTW_EXTEND_CLEARED') && 'OTW_EXTEND_ACTIVE needs OTW_EXTEND_CLEARED.',
+    on('OTW_EXTEND_ACTIVE') && !env.OTW_OWNER_EMAILS?.trim() && 'OTW_EXTEND_ACTIVE needs OTW_OWNER_EMAILS.',
+    on('OTW_CREDIT_EXPIRATION_ACTIVE') && !on('OTW_MAYNE_CREDITS_ACTIVE') && 'OTW_CREDIT_EXPIRATION_ACTIVE needs OTW_MAYNE_CREDITS_ACTIVE.',
+    env.OTW_ROUTE_INVOICING && env.OTW_ROUTE_INVOICING !== 'sandbox' && 'OTW_ROUTE_INVOICING can only be empty or sandbox.',
+    env.OTW_ROUTE_INVOICING === 'sandbox' && liveKey && 'OTW_ROUTE_INVOICING=sandbox cannot run with a live Stripe key.',
+    env.VERCEL_ENV === 'preview' && liveKey && 'Preview deployments must not use a live Stripe key.',
+  ].filter(Boolean);
+}
+
 export function validateEnv() {
   const stagingErrors = stagingEnvironmentErrors(process.env);
   if (stagingErrors.length) {
     throw new Error(stagingErrors.join('\n'));
   }
+
+  const conflicts = switchConflicts(process.env);
+  if (conflicts.length) throw new Error(conflicts.join('\n'));
 
   const missing = requiredEnvVars.filter((key) => !process.env[key]);
   const hasDbUrl = requiredDbEnvVars.some((key) => Boolean(process.env[key]));

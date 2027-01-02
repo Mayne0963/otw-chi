@@ -6,7 +6,7 @@ export type ServiceOptions = {
   urgency: Urgency; shoppingMinutes: number; specialHandling: boolean; returnOrExchange: boolean; dedicatedHours: number;
 };
 export const DEFAULT_OPTIONS: ServiceOptions = { urgency: 'SCHEDULED', shoppingMinutes: 0, specialHandling: false, returnOrExchange: false, dedicatedHours: 1 };
-export type Estimate = { serviceMiles: number; lines: QuoteLine[]; totalCents: number; roadDistance: boolean };
+export type Estimate = { serviceMiles: number; lines: QuoteLine[]; totalCents: number; roadDistance: boolean; mayBeHigher: boolean };
 
 export const optionPayload = (o: ServiceOptions) => ({ ...o, dedicatedHours: o.urgency === 'DEDICATED' ? o.dedicatedHours : undefined });
 

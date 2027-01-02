@@ -12,6 +12,8 @@ import { activateMembershipInTransaction } from '@/lib/membership-activation';
 import {
   businessInvoiceEventId, prepareBusinessInvoiceReconciliation, recordBusinessInvoiceReconciliation,
 } from '@/lib/business-membership-invoice-reconciliation';
+import { prepareMembershipRefund, recordMembershipRefund } from '@/lib/membership-refunds';
+import { recordRoutePayment, ROUTE_INVOICE_PURPOSE } from '@/lib/route-billing';
 import { recordStripeRefund } from '@/lib/stripe-refund-ledger';
 import { evaluateDeliveryRequestLock } from '@/lib/refunds/lock';
 import { sendZapierWebhook } from '@/lib/services/zapier';
@@ -55,6 +57,8 @@ export async function POST(req: Request) {
     const businessInvoice = businessInvoiceId ? await prepareBusinessInvoiceReconciliation(db, businessInvoiceId, event.livemode) : null;
     const context = businessInvoiceId ? null : await prepareSubscription(event);
 
+    const membershipRefund = await prepareMembershipRefund(db, event);
+
     const maxAttempts = 5;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -65,6 +69,7 @@ export async function POST(req: Request) {
           });
           if (!receipt.count) return;
           if (businessInvoice) await recordBusinessInvoiceReconciliation(tx, businessInvoice);
+          if (membershipRefund) await recordMembershipRefund(tx, membershipRefund, event.id);
           if (context) return applyEvent(tx, event, context);
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 
@@ -636,6 +641,7 @@ async function applyEvent(
       const invoice = event.data.object as Stripe.Invoice;
       if (invoice.status !== 'paid' || invoice.metadata?.purpose === 'business_membership_invoice_request') return;
       if (invoice.currency !== 'usd') throw new Error('Unexpected invoice currency');
+      if (invoice.metadata?.purpose === ROUTE_INVOICE_PURPOSE) return recordRoutePayment(prisma, event, invoice).then(() => undefined);
       if (invoice.metadata?.purpose === 'overage_invoice') {
         await markOverageInvoicePaid(invoice);
         return;

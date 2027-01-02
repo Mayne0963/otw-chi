@@ -34,6 +34,8 @@ export default async function LeadQuotePage({ params, searchParams }: { params: 
   const preferences = userId ? await db.customerPreference.findUnique({ where: { userId } }).catch(() => null) : null;
   const num = (value: unknown) => typeof value === 'number' ? value : 0;
   const scheduled = typeof m.scheduledFor === 'string' ? new Date(m.scheduledFor) : new Date();
+  // Saved only when a real road route was found for the request.
+  const road = (m.profitEstimate as { route?: { drivingMiles: number; drivingMinutes: number } | null } | null)?.route ?? null;
   const checked = query.checked === '1';
   const v = {
     serviceType: query.serviceType ?? SERVICES[lead.serviceType ?? ''] ?? 'FOOD', serviceMiles: query.serviceMiles ?? (num(m.estimatedMiles) ? num(m.estimatedMiles).toFixed(1) : ''),
@@ -41,7 +43,7 @@ export default async function LeadQuotePage({ params, searchParams }: { params: 
     extraStops: query.extraStops ?? String(Array.isArray(m.intermediateStops) ? m.intermediateStops.length : 0), shoppingMinutes: query.shoppingMinutes ?? String(num(m.shoppingMinutes)),
     waitingMinutes: query.waitingMinutes ?? '0', dedicatedHours: query.dedicatedHours ?? String(num(m.dedicatedHours) || 1),
     returnOrExchange: checked ? query.returnOrExchange === 'on' : m.returnOrExchange === true, specialHandling: checked ? query.specialHandling === 'on' : m.specialHandling === true,
-    drivingMiles: query.drivingMiles ?? '', drivingMinutes: query.drivingMinutes ?? '', otherCosts: query.otherCosts ?? '',
+    drivingMiles: query.drivingMiles ?? (road ? road.drivingMiles.toFixed(1) : ''), drivingMinutes: query.drivingMinutes ?? (road ? String(Math.ceil(road.drivingMinutes)) : ''), otherCosts: query.otherCosts ?? '',
   };
   const input = quoteInputSchema.safeParse({
     serviceType: v.serviceType, serviceMiles: Number(v.serviceMiles), serviceAt: fromServiceTime(v.serviceAt), urgency: v.urgency, extraStops: Number(v.extraStops), shoppingMinutes: Number(v.shoppingMinutes),
@@ -52,7 +54,8 @@ export default async function LeadQuotePage({ params, searchParams }: { params: 
   const result = input.success && v.serviceMiles ? await reviewForCustomer(db, config, input.data, userId, { route, otherCents }).catch(() => null) : null;
   const floor = result && input.success ? Math.max(result.review.floorCents, config.services[input.data.serviceType].minimum) : 0;
   const recommended = result ? Math.max(result.review.recommendedCents, floor) : 0;
-  const economics = result && input.success ? evaluatePrice(config, estimateDirectCost(config, input.data, route, otherCents).directCents, recommended, { method: 'CARD' }) : null;
+  const suggested = result ? Math.max(result.published.totalCents, Math.ceil(floor / 100) * 100) : 0;
+  const economics = result && input.success ? evaluatePrice(config, estimateDirectCost(config, input.data, route, otherCents).directCents, suggested, { method: 'CARD' }) : null;
   const active = quotes?.find(quote => ['ACCEPTED', 'COMPLETED'].includes(quote.status));
   const tripFields = (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -64,8 +67,8 @@ export default async function LeadQuotePage({ params, searchParams }: { params: 
       <Field label="Shopping minutes"><input name="shoppingMinutes" type="number" min="0" defaultValue={v.shoppingMinutes} className={field} /></Field>
       <Field label="Waiting minutes"><input name="waitingMinutes" type="number" min="0" defaultValue={v.waitingMinutes} className={field} /></Field>
       <Field label="Dedicated hours"><input name="dedicatedHours" type="number" min="1" max="12" step="0.25" defaultValue={v.dedicatedHours} className={field} /></Field>
-      <Field label="Total driving miles (optional)"><input name="drivingMiles" type="number" step="any" min="0" defaultValue={v.drivingMiles} className={field} /></Field>
-      <Field label="Total driving minutes (optional)"><input name="drivingMinutes" type="number" step="any" min="0" defaultValue={v.drivingMinutes} className={field} /></Field>
+      <Field label="Total driving miles, there and back"><input name="drivingMiles" type="number" step="any" min="0" defaultValue={v.drivingMiles} className={field} /></Field>
+      <Field label="Total driving minutes"><input name="drivingMinutes" type="number" step="any" min="0" defaultValue={v.drivingMinutes} className={field} /></Field>
       <Field label="Tolls, parking, other ($)"><input name="otherCosts" defaultValue={v.otherCosts} className={field} /></Field>
       <div className="space-y-2 self-end text-sm">
         <label className="flex gap-2"><input type="checkbox" name="returnOrExchange" defaultChecked={v.returnOrExchange} /> Return</label>
@@ -100,8 +103,8 @@ export default async function LeadQuotePage({ params, searchParams }: { params: 
             <>
               <div className="grid gap-5 border-t border-border/70 pt-5 md:grid-cols-2">
                 <dl className="space-y-1.5 text-sm">
-                  {[['Published price', formatCents(result.published.totalCents)], ['Lowest sustainable price', formatCents(floor)], ['Recommended price', formatCents(recommended)],
-                    ['Revenue', formatCents(economics.revenueCents)], ['Contribution', `${formatCents(economics.contributionCents)} (${(economics.margin * 100).toFixed(1)}%)`]]
+                  {[['Published price', formatCents(result.published.totalCents)], ['Lowest sustainable price', formatCents(floor)], ['Price that meets your target', formatCents(recommended)],
+                    [`Revenue at ${formatCents(suggested)}`, formatCents(economics.revenueCents)], ['Contribution', `${formatCents(economics.contributionCents)} (${(economics.margin * 100).toFixed(1)}%)`]]
                     .map(([name, value]) => <div key={name} className="flex justify-between gap-4 font-medium"><dt>{name}</dt><dd className="tabular-nums">{value}</dd></div>)}
                 </dl>
                 <dl className="space-y-1.5 text-sm">
@@ -110,16 +113,17 @@ export default async function LeadQuotePage({ params, searchParams }: { params: 
                 </dl>
               </div>
               <p className="text-sm text-muted-foreground">{result.review.reasons.join(' ')} Contribution is before insurance, taxes and overhead.</p>
-              {quotes ? (
+              {quotes && !route ? <p role="alert" className="text-sm font-medium">Enter the total driving miles and minutes above, including the way there and back. A quote cannot be sent without them.</p> : null}
+              {quotes && route ? (
                 <ActionForm key={JSON.stringify(v)} action={createQuote} submit="Save quote" className="space-y-4 border-t border-border/70 pt-5">
                   <h2 className="text-lg font-semibold">2. Send a price</h2>
                   <input type="hidden" name="leadId" value={leadId} />
                   <div hidden>{tripFields}</div>
                   <div className="grid gap-3 md:grid-cols-2">
-                    <Field label="Price ($)"><input name="price" required defaultValue={(recommended / 100).toFixed(2)} className={field} /></Field>
+                    <Field label="Price ($)"><input name="price" required defaultValue={(suggested / 100).toFixed(2)} className={field} /></Field>
                     <Field label="Good for, in hours"><input name="validHours" type="number" min="1" max="720" defaultValue="48" className={field} /></Field>
                     <Field label="Note to the customer (needed if above their estimate)"><textarea name="customerNote" maxLength={500} className={field} /></Field>
-                    <Field label="Reason for going below the lowest sustainable price (private)"><textarea name="overrideReason" maxLength={500} className={field} /></Field>
+                    <Field label="Owner only: reason for going below the lowest sustainable price"><textarea name="overrideReason" maxLength={500} className={field} /></Field>
                   </div>
                   <label className="flex gap-2 text-sm"><input type="checkbox" name="email" /> Email this quote to the customer</label>
                 </ActionForm>

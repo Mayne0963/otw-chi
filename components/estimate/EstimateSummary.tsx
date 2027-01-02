@@ -15,6 +15,7 @@ export default function EstimateSummary({ estimate, error, loading }: ReturnType
               <div key={line.code} className="flex justify-between gap-4"><dt>{line.label}</dt><dd className="tabular-nums">{formatCents(line.cents)}</dd></div>
             ))}
           </dl>
+          {estimate.mayBeHigher ? <p className="mt-3 text-sm">Your confirmed price may be higher, because of the distance OTW drives to reach you and return. You will see it and can say no.</p> : null}
           <p className="mt-3 text-xs text-muted-foreground">
             {estimate.roadDistance ? 'Uses the road distance.' : 'Uses an approximate distance.'} This is not a charge. OTW confirms availability and your price, and you approve the price before anyone is sent.
           </p>

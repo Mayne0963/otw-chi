@@ -12,7 +12,8 @@ describe('OTW planning estimate', () => {
   it('uses the full road route for cost and only service miles for price', () => {
     const q = estimateBookingOpportunity({ straightLineMiles: 1, stops: 2, frequency: 'ONCE', customerType: 'PERSONAL', config, roadRoute: { serviceMiles: 8, repositionMiles: 50, drivingMinutes: 120 } });
     expect(q).toMatchObject({ verified: true, publishedCents: 3500 });
-    expect(q.priceCents).toBeGreaterThan(3500);
+    expect(q).toMatchObject({ priceCents: 3500, belowFloor: true, route: { drivingMiles: 58, drivingMinutes: 120 } });
+    expect(q.recommendedCents).toBeGreaterThan(3500);
     expect(q.costs.drivingMiles).toBe(58);
   });
 });

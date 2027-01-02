@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import LaunchNotice from '@/components/LaunchNotice';
 import OtwLeadCaptureCard from '@/components/analytics/OtwLeadCaptureCard';
 import TrackedOtwButtonLink from '@/components/analytics/TrackedOtwButtonLink';
 import EstimateCalculator from '@/components/estimate/EstimateCalculator';
@@ -30,6 +31,7 @@ export default async function HomePage() {
   return (
     <div className="space-y-16 py-4 sm:space-y-24 sm:py-8">
       <section className="mx-auto max-w-4xl space-y-6 text-center">
+        <LaunchNotice />
         <h1 className="text-5xl font-bold uppercase leading-[0.95] tracking-tight sm:text-7xl">
           Consider it <span className="text-otwGold">handled.</span>
         </h1>

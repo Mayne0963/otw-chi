@@ -5,8 +5,8 @@ const BENEFITS: Record<PlanKey, string[]> = {
   BASIC: ['Standard scheduling', 'Saved delivery preferences', 'Unused purchased value rolls over', 'Use part of a balance, pay the rest'],
   PLUS: ['Everything in Basic', 'Preferred scheduling requests'],
   PRO: ['Everything in Plus', 'Request your preferred representative', 'Help coordinating recurring errands'],
-  ELITE: ['Everything in Pro', 'Household contacts and preferences', 'Personal concierge coordination', 'Coming later: apply for approved pay-on-delivery purchases'],
-  BLACK: ['Everything in Elite', 'Highest scheduling priority when available', 'Personalized service planning', 'Coming later: a higher pay-on-delivery limit, if approved'],
+  ELITE: ['Everything in Pro', 'Household contacts and preferences', 'Personal concierge coordination'],
+  BLACK: ['Everything in Elite', 'Highest scheduling priority when available', 'Personalized service planning', 'Coming later: apply for approved pay-on-delivery purchases'],
 };
 const CODES = ['BASIC', 'PLUS', 'PRO', 'ELITE', 'BLACK'] as const;
 

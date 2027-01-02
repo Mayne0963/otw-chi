@@ -48,7 +48,7 @@ const faqs: Faq[] = [
     ['Can Mayne Miles pay for food or store items?', 'No. They pay for OTW service only. They do not buy merchandise or gift cards and have no cash value.'],
     ['Is urgent service guaranteed?', 'No. Priority, Express and Rescue move your request ahead, but each depends on who is available. OTW tells you the expected timing before you approve your quote. OTW is not an emergency service. For a medical, police or fire emergency, call 911.'],
     ['When can I buy a membership?', 'Memberships are not on sale yet. You can join the waitlist on the Pricing page for free.'],
-    ['Will OTW buy something for me and let me pay at delivery?', 'Not yet. This is planned for approved Elite and Black members who meet account, verification and history requirements.'],
+    ['Will OTW buy something for me and let me pay at delivery?', 'Not yet. This is planned for approved OTW BLACK members who meet account, verification and history requirements.'],
   ].map(([q, a]) => ({ q, a, plain: a })),
   {
     q: 'Does OTW place or pay for my order?',

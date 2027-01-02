@@ -19,13 +19,14 @@ export function estimateBookingOpportunity(input: {
   const published = quoteService(config, service);
   const review = reviewQuote(config, service, published.totalCents, input.roadRoute
     ? { route: { drivingMiles: serviceMiles + input.roadRoute.repositionMiles, drivingMinutes: input.roadRoute.drivingMinutes } } : {});
-  const result = review.atRecommended;
+  const result = review.atPublished;
   const monthlyJobs = MONTHLY_JOBS[input.frequency] ?? 0;
   const monthly = monthlyJobs * result.priceCents;
   return {
     version: 2, serviceMiles, publishedCents: published.totalCents, lines: published.lines, floorCents: review.floorCents,
     priceCents: result.priceCents, profitCents: result.contributionCents, margin: result.margin, costs: review.cost, processingCents: result.processingCents,
-    reasons: review.reasons, verified: Boolean(input.roadRoute), distanceMethod: input.roadRoute ? 'HERE_ROAD_ROUTE' : 'STRAIGHT_LINE_PLANNING_MULTIPLIER',
+    targetCents: review.targetCents, recommendedCents: review.recommendedCents, belowFloor: !result.sustainable, reasons: review.reasons,
+    route: input.roadRoute ? { drivingMiles: serviceMiles + input.roadRoute.repositionMiles, drivingMinutes: input.roadRoute.drivingMinutes } : null, verified: Boolean(input.roadRoute), distanceMethod: input.roadRoute ? 'HERE_ROAD_ROUTE' : 'STRAIGHT_LINE_PLANNING_MULTIPLIER',
     monthlyJobs, potentialMonthlyRevenueCents: Math.round(monthly), potentialMonthlyProfitCents: Math.round(monthlyJobs * result.contributionCents),
     membershipReview: monthly >= (input.customerType === 'BUSINESS' ? config.routes.STARTER.priceCents : config.plans.BASIC.priceCents),
     consolidationReview: monthlyJobs >= 4,

@@ -1435,6 +1435,8 @@ model MayneCreditOperation {
   type           String
   requestedCents Int
   appliedCents   Int
+  /// For an issuance: cash kept after the card fee.
+  collectedCents Int?
   reference      String?
   reason         String?
   actorId        String?
@@ -1513,4 +1515,85 @@ model CustomerPreference {
   updatedAt   DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Latest provider totals for refunds and disputes on a membership invoice, and what was done about them.
+model MembershipCreditReversal {
+  invoiceId      String   @id
+  userId         String?
+  paidCents      Int
+  refundedCents  Int      @default(0)
+  disputedCents  Int      @default(0)
+  removedCents   Int      @default(0)
+  shortfallCents Int      @default(0)
+  source         String   @default("STRIPE")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([shortfallCents])
+}
+
+model BusinessRoute {
+  id                   String    @id @default(cuid())
+  businessName         String
+  contactName          String
+  contactEmail         String
+  plan                 String
+  status               String    @default("DRAFT")
+  monthlyCents         Int
+  /// Prices and limits agreed at the start. Later price changes do not alter them.
+  terms                Json
+  configVersion        Int
+  unpaidTenthsPerVisit Int
+  startsOn             DateTime
+  validation           Json
+  overrideReason       String?
+  createdById          String
+  activatedAt          DateTime?
+  endedAt              DateTime?
+  createdAt            DateTime  @default(now())
+
+  visits   BusinessRouteVisit[]
+  invoices BusinessRouteInvoice[]
+
+  @@index([status])
+}
+
+model BusinessRouteVisit {
+  id                   String   @id
+  routeId              String
+  servedOn             DateTime
+  mileTenths           Int
+  minutes              Int
+  stops                Int
+  approvedMileTenths   Int      @default(0)
+  approvedMinutes      Int      @default(0)
+  approvedStops        Int      @default(0)
+  approvalNote         String?
+  recordedById         String
+  createdAt            DateTime @default(now())
+
+  route BusinessRoute @relation(fields: [routeId], references: [id], onDelete: Restrict)
+
+  @@index([routeId, servedOn])
+}
+
+model BusinessRouteInvoice {
+  id              String    @id @default(cuid())
+  routeId         String
+  period          String
+  lines           Json
+  totalCents      Int
+  status          String    @default("PREPARED")
+  livemode        Boolean
+  stripeInvoiceId String?   @unique
+  lastError       String?
+  paidAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  route BusinessRoute @relation(fields: [routeId], references: [id], onDelete: Restrict)
+
+  @@unique([routeId, period])
+  @@index([status])
 }

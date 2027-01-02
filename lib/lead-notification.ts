@@ -64,6 +64,7 @@ export function leadDetails(metadataValue: unknown): NotificationField[] {
     ['Extras', [m.specialHandling === true && 'special handling', m.returnOrExchange === true && 'return or exchange'].filter(Boolean).join(', ') || null],
     ['How often', text(m.pickup) ? words(text(m.frequency)) : null],
     ['Estimated service miles', typeof m.estimatedMiles === 'number' ? m.estimatedMiles.toFixed(1) : null],
+    ['Service area', m.outsideServiceArea === true ? 'Outside the service area. No estimate was shown.' : null],
     ['Website estimate', typeof m.websitePriceCents === 'number' ? '$' + (m.websitePriceCents / 100).toFixed(2) : null],
   ];
 }
