@@ -12,7 +12,7 @@ const noon = new Date('2027-03-10T17:00:00Z');
 const quote = (input: Partial<ServiceQuoteInput>) => quoteService(config, { serviceType: 'FOOD', serviceMiles: 8, serviceAt: noon, ...input });
 
 describe('published prices', () => {
-  it.each([[1, 2000], [3, 2000], [5, 2600], [8, 3500], [10, 4100]])('food, %d miles', (serviceMiles, total) => {
+  it.each([[1, 2500], [3, 2500], [5, 3000], [8, 3900], [10, 4500]])('food, %d miles', (serviceMiles, total) => {
     expect(quote({ serviceMiles }).totalCents).toBe(total);
     expect(quote({ serviceMiles, serviceType: 'STORE' }).totalCents).toBe(total);
     expect(calculatePriceBreakdownCents({ miles: serviceMiles, serviceType: 'FOOD' }).totalCents).toBe(total);
@@ -20,15 +20,15 @@ describe('published prices', () => {
   it('fragile, concierge and Rescue', () => {
     expect(quote({ serviceType: 'FRAGILE' }).totalCents).toBe(4100);
     expect(quote({ serviceType: 'CONCIERGE' }).totalCents).toBe(4400);
-    expect(quote({ urgency: 'RESCUE' }).totalCents).toBe(7000);
-    expect(quote({ urgency: 'PRIORITY' }).totalCents).toBe(4500);
-    expect(quote({ urgency: 'EXPRESS' }).totalCents).toBe(5500);
+    expect(quote({ urgency: 'RESCUE' }).totalCents).toBe(7400);
+    expect(quote({ urgency: 'PRIORITY' }).totalCents).toBe(4900);
+    expect(quote({ urgency: 'EXPRESS' }).totalCents).toBe(5900);
     expect(quote({ serviceType: 'FRAGILE', serviceMiles: 1 }).totalCents).toBe(2600);
     expect(quote({ serviceType: 'CONCIERGE', serviceMiles: 1 }).totalCents).toBe(2900);
   });
   it('rounds to tenths of a mile and lines always add up', () => {
-    expect(quote({ serviceMiles: 8.04 }).totalCents).toBe(3500);
-    expect(quote({ serviceMiles: 8.05 }).totalCents).toBe(3530);
+    expect(quote({ serviceMiles: 8.04 }).totalCents).toBe(3900);
+    expect(quote({ serviceMiles: 8.05 }).totalCents).toBe(3930);
     for (let miles = 0; miles < 40; miles += 0.37) {
       const q = quote({ serviceMiles: miles, shoppingMinutes: 7, extraStops: 2, urgency: 'PRIORITY' });
       expect(q.lines.reduce((sum, line) => sum + line.cents, 0)).toBe(q.totalCents);
@@ -36,7 +36,7 @@ describe('published prices', () => {
     }
   });
   it('charges extras once and by the stacking rules', () => {
-    const extra = (input: Partial<ServiceQuoteInput>) => quote(input).totalCents - 3500;
+    const extra = (input: Partial<ServiceQuoteInput>) => quote(input).totalCents - 3900;
     expect(extra({ extraStops: 2 })).toBe(2000);
     expect(extra({ waitingMinutes: 10 })).toBe(0);
     expect(extra({ waitingMinutes: 25 })).toBe(1500);
@@ -50,7 +50,7 @@ describe('published prices', () => {
   });
   it('dedicated time replaces task charges but never undercuts the trip price', () => {
     expect(quote({ urgency: 'DEDICATED', dedicatedHours: 2, shoppingMinutes: 60, extraStops: 3 }).totalCents).toBe(12000);
-    expect(quote({ urgency: 'DEDICATED', serviceMiles: 40 }).totalCents).toBe(13100);
+    expect(quote({ urgency: 'DEDICATED', serviceMiles: 40 }).totalCents).toBe(13500);
     expect(() => quote({ urgency: 'DEDICATED', dedicatedHours: 0.5 })).toThrow();
   });
   it('knows local hours and holidays', () => {
@@ -70,7 +70,7 @@ describe('published prices', () => {
     expect(() => quote(input)).toThrow();
   });
   it('keeps earlier fee waivers and driver pay rules', () => {
-    expect(calculatePriceBreakdownCents({ miles: 8, serviceType: 'FOOD', waiveServiceFee: true }).totalCents).toBe(3300);
+    expect(calculatePriceBreakdownCents({ miles: 8, serviceType: 'FOOD', waiveServiceFee: true }).totalCents).toBe(3700);
     expect(calculateDriverPayoutCents({ basePriceCents: 3500 })).toBe(1750);
   });
 });

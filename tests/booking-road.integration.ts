@@ -183,7 +183,7 @@ it('stores a server-priced road quote despite false browser miles, amounts and c
   const saved = await db.deliveryRequest.findUniqueOrThrow({ where: { id: data.id } });
   expect(saved).toMatchObject({
     userId,
-    deliveryFeeCents: 2600,
+    deliveryFeeCents: 3000,
     deliveryFeePaid: false,
     pickupAddress: '100 Pickup, IN',
     serviceMilesFinal: 5,
@@ -195,7 +195,7 @@ it('stores a server-priced road quote despite false browser miles, amounts and c
         positioning: { seconds: 720 },
         repositioning: { seconds: 720 },
       },
-      tariff: { totalCents: 2600 },
+      tariff: { totalCents: 3000 },
     },
   });
   expect(JSON.stringify(saved.quoteBreakdown)).not.toContain('fixture-only');
@@ -208,7 +208,7 @@ it('uses the same road tariff for the server form action', async () => {
   form.set('miles', '0.01');
   await createRequestAction(form);
   expect(await db.deliveryRequest.findFirstOrThrow({ where: { userId } })).toMatchObject({
-    deliveryFeeCents: 2600,
+    deliveryFeeCents: 3000,
     quoteBreakdown: { road: { serviceMiles: 5 } },
   });
 });

@@ -53,8 +53,8 @@ const miles = (count: number) => count * MAYNE_MILE_CENTS;
 /** Version 0. An administrator's saved version replaces it without a code change. */
 export const DEFAULT_OTW_CONFIG: OtwConfig = {
   services: {
-    FOOD: { base: 1100, perMile: 300, minimum: 2000, handlingMinutes: 20 },
-    STORE: { base: 1100, perMile: 300, minimum: 2000, handlingMinutes: 20 },
+    FOOD: { base: 1500, perMile: 300, minimum: 2500, handlingMinutes: 20 },
+    STORE: { base: 1500, perMile: 300, minimum: 2500, handlingMinutes: 20 },
     FRAGILE: { base: 1700, perMile: 300, minimum: 2600, handlingMinutes: 30 },
     CONCIERGE: { base: 2000, perMile: 300, minimum: 2900, handlingMinutes: 35 },
     RIDE: { base: 600, perMile: 300, minimum: 1500, handlingMinutes: 10 },

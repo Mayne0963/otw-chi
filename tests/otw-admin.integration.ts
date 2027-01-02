@@ -70,15 +70,15 @@ it('the public estimate never reveals costs and rejects manipulated input', asyn
 
 it('creates a quote from the admin form in Fort Wayne time and validates money', async () => {
   await db.otwConfigVersion.create({ data: { version: 1, config, reason: 'Fixture', createdById: 'admin-fixture' } });
-  const lead = await db.otwLead.create({ data: { interestType: 'SERVICE_REQUEST', metadata: { websitePriceCents: 3500 } } });
-  const values = { leadId: lead.id, serviceType: 'FOOD', serviceMiles: '8', serviceAt: '2027-03-10T12:00', urgency: 'SCHEDULED', price: '35.00', drivingMiles: '10', drivingMinutes: '20' };
-  expect(await createQuote({}, form({ ...values, price: '35.005' }))).toMatchObject({ error: expect.stringContaining('dollars') });
+  const lead = await db.otwLead.create({ data: { interestType: 'SERVICE_REQUEST', metadata: { websitePriceCents: 3900 } } });
+  const values = { leadId: lead.id, serviceType: 'FOOD', serviceMiles: '8', serviceAt: '2027-03-10T12:00', urgency: 'SCHEDULED', price: '39.00', drivingMiles: '10', drivingMinutes: '20' };
+  expect(await createQuote({}, form({ ...values, price: '39.005' }))).toMatchObject({ error: expect.stringContaining('dollars') });
   expect(await createQuote({}, form({ ...values, drivingMinutes: '' }))).toMatchObject({ error: expect.stringContaining('both') });
-  expect(await createQuote({}, form({ ...values, price: '19' }))).toMatchObject({ error: expect.stringContaining('below the floor') });
+  expect(await createQuote({}, form({ ...values, price: '24' }))).toMatchObject({ error: expect.stringContaining('below the floor') });
   expect(await createQuote({}, form({ ...values, drivingMiles: '', drivingMinutes: '' }))).toMatchObject({ error: expect.stringContaining('there and back') });
   const result = await createQuote({}, form(values));
   expect(result.link).toMatch(/\/quote\/[\w-]{43}$/);
-  expect(await db.serviceQuote.findFirst({ where: { leadId: lead.id } })).toMatchObject({ priceCents: 3500, floorCents: 2128, tokenHash: expect.not.stringContaining(result.link!.slice(-43)) });
+  expect(await db.serviceQuote.findFirst({ where: { leadId: lead.id } })).toMatchObject({ priceCents: 3900, floorCents: 2500, tokenHash: expect.not.stringContaining(result.link!.slice(-43)) });
 });
 
 it('adjusts a balance once per form and needs a real customer', async () => {

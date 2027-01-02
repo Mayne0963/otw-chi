@@ -30,7 +30,7 @@ it('shows every approved price, and a waitlist instead of checkout when the data
   findConfig.mockRejectedValue(new Error('missing table'));
   findPlans.mockRejectedValue(new Error('missing table'));
   const html = await page({ plan: 'plus' });
-  for (const price of ['$11 + $3 a mile', 'From $20', '8 miles: $35', '8 miles: $41', '8 miles: $44', '+$35', '$60 an hour', '$520 / month', '$1,560 / month', '$2,600 / month',
+  for (const price of ['$15 + $3 a mile', 'From $25', '8 miles: $39', '8 miles: $41', '8 miles: $44', '+$35', '$60 an hour', '$520 / month', '$1,560 / month', '$2,600 / month',
     '35 Mayne Miles a month: $105', '60 Mayne Miles a month: $180', '95 Mayne Miles a month: $285', '152 Mayne Miles a month: $456', '248 Mayne Miles a month: $744']) expect(html).toContain(price);
   expect(html).toContain('Join the membership waitlist');
   expect(html).toContain('chosen:PLUS');
@@ -47,14 +47,14 @@ it('opens checkout only for a plan with a price, with both sales switches on', a
 
 it('home and pricing both follow a saved price change', async () => {
   const config = structuredClone(DEFAULT_OTW_CONFIG);
-  config.services.FOOD = { ...config.services.FOOD, perMile: 325, minimum: 2250 };
+  config.services.FOOD = { ...config.services.FOOD, perMile: 325, minimum: 2750 };
   findConfig.mockResolvedValue({ version: 3, config });
   findPlans.mockResolvedValue([]);
   const home = renderToStaticMarkup(await HomePage()).replaceAll('<!-- -->', '');
   for (const html of [home, await page()]) {
-    expect(html).toContain('From $22.50');
-    expect(html).toContain('$11 + $3.25 a mile');
-    expect(html).toContain('8 miles: $37');
+    expect(html).toContain('From $27.50');
+    expect(html).toContain('$15 + $3.25 a mile');
+    expect(html).toContain('8 miles: $41');
   }
   for (const text of ['Consider it', 'handled.', 'For the busy. The impatient. The unexpected.', 'we take ownership of seeing it through', 'call 911', 'Get my estimate', 'I need it handled now', 'Request a business quote']) expect(home).toContain(text);
 });
