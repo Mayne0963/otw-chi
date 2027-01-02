@@ -41,6 +41,8 @@ vi.mock('@/lib/stripe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/stripe')>()),
   getStripe: () => ({
     customers: { list: customers },
+    // Refunds here are for deliveries, so their charges have no membership invoice.
+    charges: { retrieve: async (id: string) => ({ id, invoice: null }) },
     subscriptions: { retrieve, list: subscriptions },
     checkout: { sessions: { retrieve: checkout } },
   }),

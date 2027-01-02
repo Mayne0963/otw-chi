@@ -32,10 +32,9 @@ async function send(type: string, object: object, id = 'evt_' + randomUUID()) {
 async function member() {
   const key = randomUUID();
   const { id } = await db.user.create({ data: { email: key + '@example.invalid', neonAuthId: key } });
-  const plan = await db.membershipPlan.upsert({ where: { name: 'OTW BASIC' }, create: { name: 'OTW BASIC' }, update: {} });
-  await db.membershipPlan.update({ where: { id: plan.id }, data: { stripePriceId: 'price_basic_refund' } });
+  await db.membershipPlan.upsert({ where: { name: 'OTW BASIC' }, create: { name: 'OTW BASIC' }, update: {} });
   const metadata = { userId: id, planName: 'OTW BASIC', creditModel: CREDIT_MODEL, creditCents: '10500' };
-  const sub = { id: 'sub_' + key, customer: 'cus_' + key, status: 'active', metadata, items: { data: [{ price: { id: 'price_basic_refund' } }] } };
+  const sub = { id: 'sub_' + key, customer: 'cus_' + key, status: 'active', metadata, items: { data: [{ price: { id: 'price_' + key } }] } };
   const invoice = { id: 'in_' + key, object: 'invoice', subscription: sub.id, customer: sub.customer, amount_paid: 9900, currency: 'usd', status: 'paid' };
   const charge = { id: 'ch_' + key, object: 'charge', livemode: false, invoice: invoice.id, amount_captured: 9900, amount_refunded: 0, currency: 'usd', disputed: false, metadata: {} };
   mocks.subscription.mockImplementation(async () => sub);
@@ -177,11 +176,12 @@ it('sandbox invoicing runs once a month, resumes after a failure, and settles on
   const now = new Date('2027-01-02T16:00:00Z');
   expect(await runRouteInvoicing(db, now)).toBe(0);
   vi.stubEnv('OTW_ROUTE_INVOICING', 'sandbox');
+  const stripeId = 'in_' + randomUUID();
   mocks.customer.mockResolvedValue({ id: 'cus_route', livemode: false });
-  mocks.create.mockResolvedValue({ id: 'in_route', livemode: false, status: 'draft' });
-  mocks.invoice.mockResolvedValue({ id: 'in_route', livemode: false, status: 'draft' });
+  mocks.create.mockResolvedValue({ id: stripeId, livemode: false, status: 'draft' });
+  mocks.invoice.mockResolvedValue({ id: stripeId, livemode: false, status: 'draft' });
   mocks.item.mockRejectedValueOnce(new Error('secret detail')).mockResolvedValue({});
-  mocks.finalize.mockResolvedValue({ id: 'in_route', livemode: false, total: 55000 });
+  mocks.finalize.mockResolvedValue({ id: stripeId, livemode: false, total: 55000 });
   await runRouteInvoicing(db, now);
   const row = () => db.businessRouteInvoice.findUniqueOrThrow({ where: { routeId_period: { routeId: route.id, period: '2026-12' } } });
   expect(await row()).toMatchObject({ status: 'PREPARED', totalCents: 55000, lastError: 'Stripe request failed' });
@@ -190,7 +190,7 @@ it('sandbox invoicing runs once a month, resumes after a failure, and settles on
   expect(mocks.create).toHaveBeenCalledTimes(1);
   expect(mocks.create.mock.calls[0][0]).toMatchObject({ collection_method: 'send_invoice', auto_advance: false });
   await expect(recordVisit(db, route.id, 'admin', visit())).rejects.toThrow('already invoiced');
-  const paid = { id: 'in_route', object: 'invoice', status: 'paid', currency: 'usd', amount_paid: 55000, metadata: { purpose: 'otw_route_invoice', routeInvoiceId: (await row()).id } };
+  const paid = { id: stripeId, object: 'invoice', status: 'paid', currency: 'usd', amount_paid: 55000, metadata: { purpose: 'otw_route_invoice', routeInvoiceId: (await row()).id } };
   expect(await send('invoice.paid', { ...paid, amount_paid: 100 })).toBe(500);
   expect([await send('invoice.paid', paid), await send('invoice.paid', paid)]).toEqual([200, 200]);
   expect((await row()).status).toBe('PAID');

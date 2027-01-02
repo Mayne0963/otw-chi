@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { switchConflicts } from '../scripts/validate-env.js';
+import { switchConflicts } from './validate-env.js';
 
 it('blocks unsafe switch combinations without printing values', () => {
   expect(switchConflicts({})).toEqual([]);

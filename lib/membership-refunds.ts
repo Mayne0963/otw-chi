@@ -28,9 +28,9 @@ export async function prepareMembershipRefund(db: PrismaClient, event: Stripe.Ev
   if (!otwFeatures().mayneCredits && !await db.mayneCreditOperation.findFirst({ where: { type: 'ISSUE' }, select: { key: true } }).catch(() => null)) return null;
   const stripe = getStripe();
   const charge = await stripe.charges.retrieve(chargeId) as Stripe.Charge & { invoice?: string | { id: string } | null };
-  if (charge.id !== chargeId || charge.livemode !== event.livemode) throw new Error('Refund charge mismatch');
   const invoiceId = id(charge.invoice);
   if (!invoiceId) return null;
+  if (charge.id !== chargeId || charge.livemode !== event.livemode) throw new Error('Refund charge mismatch');
   const invoice = await stripe.invoices.retrieve(invoiceId) as Stripe.Invoice & { subscription_details?: { metadata?: Record<string, string> | null } | null };
   const metadata = invoice.subscription_details?.metadata ?? invoice.parent?.subscription_details?.metadata;
   if (metadata?.creditModel !== CREDIT_MODEL) return null;
