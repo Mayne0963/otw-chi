@@ -55,7 +55,6 @@ export function switchConflicts(env) {
     on('OTW_CREDIT_EXPIRATION_ACTIVE') && !on('OTW_MAYNE_CREDITS_ACTIVE') && 'OTW_CREDIT_EXPIRATION_ACTIVE needs OTW_MAYNE_CREDITS_ACTIVE.',
     env.OTW_ROUTE_INVOICING && env.OTW_ROUTE_INVOICING !== 'sandbox' && 'OTW_ROUTE_INVOICING can only be empty or sandbox.',
     env.OTW_ROUTE_INVOICING === 'sandbox' && liveKey && 'OTW_ROUTE_INVOICING=sandbox cannot run with a live Stripe key.',
-    env.VERCEL_ENV === 'preview' && liveKey && 'Preview deployments must not use a live Stripe key.',
   ].filter(Boolean);
 }
 
@@ -67,6 +66,9 @@ export function validateEnv() {
 
   const conflicts = switchConflicts(process.env);
   if (conflicts.length) throw new Error(conflicts.join('\n'));
+  if (process.env.VERCEL_ENV === 'preview' && /^(sk|rk|rkcs)_live_/.test(process.env.STRIPE_SECRET_KEY ?? '')) {
+    console.warn('⚠️ This preview has a live Stripe key. Stripe is blocked here. Replace it with a test key.');
+  }
 
   const missing = requiredEnvVars.filter((key) => !process.env[key]);
   const hasDbUrl = requiredDbEnvVars.some((key) => Boolean(process.env[key]));

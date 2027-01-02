@@ -53,7 +53,7 @@ Every page, email, checkout and estimate reads prices from `getOtwConfig`. It us
 | `OTW_OWNER_EMAILS` | empty | Sign-in emails that may change prices, approve below-floor quotes, and control Extend. Empty means nobody can. |
 | `OTW_ROUTE_INVOICING` | empty | `sandbox` with a Stripe test key prepares practice invoices. There is no live mode. |
 
-The build stops if these switches contradict each other, or if a preview has a live Stripe key.
+The build stops if these switches contradict each other. A preview that holds a live Stripe key still opens, but every Stripe request from it is refused.
 
 Stripe must send these events before credit sales begin: `invoice.paid`, `charge.refunded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`.
 
