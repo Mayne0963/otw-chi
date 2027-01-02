@@ -1,3 +1,4 @@
+import { fetchHere } from '@/lib/navigation/hereEnv';
 import { z } from 'zod';
 import { getProfitRoadRoute, validPoint } from './otw-profit-routing';
 import { buildRequestRouteSnapshot } from './request-stops';
@@ -38,7 +39,7 @@ async function resolveAddress(address: string, key: string) {
   url.searchParams.set('q', address);
   url.searchParams.set('limit', '2');
   url.searchParams.set('apiKey', key);
-  const response = await fetch(url, {
+  const response = await fetchHere(url, {
     cache: 'no-store',
     redirect: 'error',
     signal: AbortSignal.timeout(8000),

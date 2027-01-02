@@ -89,3 +89,13 @@ export const getHereRequestHeaderCandidates = (request?: Request): Record<string
 export const getHereRequestHeaders = (request?: Request): Record<string, string> => {
   return getHereRequestHeaderCandidates(request)[0] ?? {};
 };
+
+/** HERE keys can be limited to certain sites. Only a refusal (401 or 403) moves on to the next allowed address. */
+export async function fetchHere(url: string | URL, init: RequestInit = {}, request?: Request, fetcher: typeof fetch = fetch) {
+  let response: Response | null = null;
+  for (const headers of getHereRequestHeaderCandidates(request)) {
+    response = await fetcher(url, { ...init, headers });
+    if (response.status !== 401 && response.status !== 403) return response;
+  }
+  return response!;
+}
